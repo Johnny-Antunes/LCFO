@@ -1,0 +1,22 @@
+# Dados sensíveis / volumosos — nunca versionar
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.xlsx
+*.xls
+*.csv
+ME_DATA_CRIACAO/
+PASTA_BASE_GERAL/
+base_criacao/
+casos_duplicidade/
+
+# Gerados em tempo de execução
+__pycache__/
+*.pyc
+componente_grafo/_payloads/
+.nicegui/
+.pytest_cache/
+
+# Saída gerada pelo gerar_rede.py (pode conter dados reais)
+grafo_relacionamento_forense.html
