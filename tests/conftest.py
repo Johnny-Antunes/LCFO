@@ -14,7 +14,9 @@ def banco_temporario(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", tmp_path / "teste.db")
     database.garantir_schema_db()
     anomalias_engine.calcular_anomalias_macro_cached.cache_clear()
+    anomalias_engine._agregado_consolidado_cached.cache_clear()
     anomalias_engine._extrair_top_infratores_cached.cache_clear()
     yield tmp_path
     anomalias_engine.calcular_anomalias_macro_cached.cache_clear()
+    anomalias_engine._agregado_consolidado_cached.cache_clear()
     anomalias_engine._extrair_top_infratores_cached.cache_clear()

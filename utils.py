@@ -268,3 +268,35 @@ def formatar_tel(val):
     elif len(v) == 10:
         return f"({v[:2]}) {v[2:6]}-{v[6:]}"
     return val
+
+# =====================================================
+# GRAFIAS HISTÓRICAS DE MUNICÍPIOS -> NOME OFICIAL IBGE
+# =====================================================
+# Divergências entre a base de coordenadas (ibge_dados.py) / planilhas e o
+# cadastro oficial do IBGE (malha do mapa). Chaves e valores já normalizados
+# (normalizar_cidade) e com a UF. Medido em tools/gerar_malha.py: 16 casos.
+ALIASES_MUNICIPIOS = {
+    ("ACU", "RN"): "ASSU",
+    ("AMPARO DE SAO FRANCISCO", "SE"): "AMPARO DO SAO FRANCISCO",
+    ("ARES", "RN"): "AREZ",
+    ("AUGUSTO SEVERO", "RN"): "CAMPO GRANDE",
+    ("AUGUSTO SEVERO CAMPO GRANDE", "RN"): "CAMPO GRANDE",
+    ("BARAO DE MONTE ALTO", "MG"): "BARAO DO MONTE ALTO",
+    ("DONA EUSEBIA", "MG"): "DONA EUZEBIA",
+    ("FLORINIA", "SP"): "FLORINEA",
+    ("FORTALEZA DO TABOCAO", "TO"): "TABOCAO",
+    ("GRACHO CARDOSO", "SE"): "GRACCHO CARDOSO",
+    ("JANUARIO CICCO BOA SAUDE", "RN"): "JANUARIO CICCO",
+    ("BOA SAUDE", "RN"): "JANUARIO CICCO",
+    ("MUQUEM DE SAO FRANCISCO", "BA"): "MUQUEM DO SAO FRANCISCO",
+    ("SANTA TERESINHA", "BA"): "SANTA TEREZINHA",
+    ("SANTO ANTONIO DO LEVERGER", "MT"): "SANTO ANTONIO DE LEVERGER",
+    ("SAO CAETANO", "PE"): "SAO CAITANO",
+    ("SAO LUIZ", "RR"): "SAO LUIZ DO ANAUA",
+    ("SAO THOME DAS LETRAS", "MG"): "SAO TOME DAS LETRAS",
+}
+
+
+def canonizar_municipio(cidade_norm: str, uf_norm: str) -> str:
+    """Nome normalizado oficial (IBGE) de um município já normalizado."""
+    return ALIASES_MUNICIPIOS.get((cidade_norm, uf_norm), cidade_norm)

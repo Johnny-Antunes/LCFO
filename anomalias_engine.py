@@ -28,7 +28,7 @@ from database import (
     obter_versao_cidades_risco,
     obter_cidades_risco_set
 )
-from utils import normalizar_cidade, obter_coordenadas, normalizar_uf_segura
+from utils import normalizar_cidade, obter_coordenadas, normalizar_uf_segura, canonizar_municipio
 
 
 # Mesmos filtros e somas da consulta original. UPPER() foi retirado porque o
@@ -118,6 +118,30 @@ def _ler_agregado_mensal(conn) -> pd.DataFrame:
     """, conn)
 
 
+@lru_cache(maxsize=4)
+def _agregado_consolidado_cached(versao_dados: Any) -> pd.DataFrame:
+    conn = get_db_connection()
+    try:
+        df = _ler_agregado_mensal(conn)
+    except Exception:
+        df = pd.DataFrame()
+    finally:
+        conn.close()
+    if df.empty:
+        return df
+    df["uf_norm"] = df["uf"].map(normalizar_uf_segura)
+    df["cidade_norm"] = [canonizar_municipio(normalizar_cidade(str(c)), u) for c, u in zip(df["cidade"], df["uf_norm"])]
+    return _consolidar_grafias(df)
+
+
+def _agregado_consolidado(versao_dados: Any = None) -> pd.DataFrame:
+    """
+    Totais mensais por município (todas as grafias somadas, nome oficial),
+    base comum do radar e do mapa. Devolve uma cópia (o cache não é alterado).
+    """
+    return _agregado_consolidado_cached(versao_dados if versao_dados is not None else obter_versao_criacoes()).copy()
+
+
 def _consolidar_grafias(df: pd.DataFrame) -> pd.DataFrame:
     """
     Junta as grafias de um mesmo município ("São Paulo", "SAO PAULO", "sp"...)
@@ -155,20 +179,9 @@ def calcular_anomalias_macro_cached(
     Aplica filtros de saneamento para expurgar registros sem localização real e
     assistências puramente informativas que distorcem o radar.
     """
-    conn = get_db_connection()
-    try:
-        df = _ler_agregado_mensal(conn)
-    except Exception:
-        df = pd.DataFrame()
-    finally:
-        conn.close()
-
+    df = _agregado_consolidado(versao_dados)
     if df.empty:
         return pd.DataFrame(), {}, ""
-
-    df["cidade_norm"] = df["cidade"].astype(str).map(normalizar_cidade)
-    df["uf_norm"] = df["uf"].map(normalizar_uf_segura)
-    df = _consolidar_grafias(df)
 
     meses = sorted(df["mes"].unique())
     if len(meses) < 2:
@@ -256,7 +269,7 @@ def obter_radar_anomalias_macro() -> Tuple[pd.DataFrame, Dict[str, int], str]:
     """Encapsulador para cálculo do radar de anomalias com verificação de versões ativas."""
     versao_dados = obter_versao_criacoes()
     versao_cidades = obter_versao_cidades_risco()
-    return calcular_anomalias_macro_cached(versao_dados, versao_cidades, versao_schema_fix="v6")
+    return calcular_anomalias_macro_cached(versao_dados, versao_cidades, versao_schema_fix="v7")
 
 
 def _ler_ocorrencias_por_grafias(conn, grafias) -> pd.DataFrame:
