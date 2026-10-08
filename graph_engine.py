@@ -89,11 +89,37 @@ def _criar_svg_nodo_flowsint(tipo: str, cor_bg: str, cor_borda: str, is_hub: boo
     return f"data:image/svg+xml;utf8,{urllib.parse.quote(svg_raw)}"
 
 
-@lru_cache(maxsize=1)
+def obter_versao_assistencias():
+    """
+    Assinatura barata do conteúdo de `assistencias` (total + maior id).
+    Ingestão, promoção de descoberta e fusão inserem nessa tabela, então
+    qualquer uma delas muda a versão. caso_membros fica de fora de propósito:
+    o próprio carregamento do grafo grava nela (resolver_identidade_componente).
+    """
+    conn = get_db_connection()
+    try:
+        row = conn.execute("SELECT COUNT(*), MAX(id) FROM assistencias").fetchone()
+        return (row[0] or 0, row[1] or 0) if row else (0, 0)
+    except Exception:
+        return (0, 0)
+    finally:
+        conn.close()
+
+
 def carregar_redes():
+    """
+    Grafo + clusters, recalculados só quando `assistencias` muda.
+    Antes, um lru_cache sem argumentos mantinha o grafo da primeira carga até
+    reiniciar o processo — após ingestão/promoção, DADOS.recarregar() devolvia
+    o grafo antigo (e a promoção podia falhar com "Erro na consolidação da malha").
+    """
     if not DB_PATH.exists():
         return None, []
+    return _carregar_redes_cached(obter_versao_assistencias())
 
+
+@lru_cache(maxsize=1)
+def _carregar_redes_cached(versao_dados):
     conn = get_db_connection()
     try:
         df = pd.read_sql_query("SELECT cpf, telefone, placa, titular FROM assistencias", conn)
