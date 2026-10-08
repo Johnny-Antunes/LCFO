@@ -18,17 +18,6 @@ import database  # noqa: E402
 import gerar_criacoes_teste as gerador  # noqa: E402
 
 
-@pytest.fixture
-def banco_temporario(tmp_path, monkeypatch):
-    monkeypatch.setattr(database, "DB_PATH", tmp_path / "teste.db")
-    database.garantir_schema_db()
-    anomalias_engine.calcular_anomalias_macro_cached.cache_clear()
-    anomalias_engine._extrair_top_infratores_cached.cache_clear()
-    yield tmp_path
-    anomalias_engine.calcular_anomalias_macro_cached.cache_clear()
-    anomalias_engine._extrair_top_infratores_cached.cache_clear()
-
-
 def test_cenarios_plantados_aparecem_no_radar(banco_temporario):
     pasta = banco_temporario / "csv"
     resumo, meses, _ = gerador.gerar(pasta, "2026-09", 13, 1500, 42, Path("nao_existe.db"))

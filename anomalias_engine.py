@@ -118,6 +118,30 @@ def _ler_agregado_mensal(conn) -> pd.DataFrame:
     """, conn)
 
 
+def _consolidar_grafias(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Junta as grafias de um mesmo município ("São Paulo", "SAO PAULO", "sp"...)
+    numa linha por (cidade_norm, uf_norm, mes), somando os totais. Antes cada
+    grafia virava um município à parte: o volume do mês se dividia entre elas
+    e a média histórica era tirada sobre grafias, não sobre meses.
+
+    Mantém `cidade`/`uf` com a grafia mais frequente (exibição, coordenadas)
+    e `grafias_banco` com todas as grafias originais (cidade, uf) — o funil
+    usa essa lista para buscar as ocorrências de todas elas.
+    """
+    chave = ["cidade_norm", "uf_norm"]
+    peso = (df.groupby(chave + ["cidade", "uf"], dropna=False)["total_mes"].sum().reset_index()
+              .sort_values(["total_mes", "cidade", "uf"], ascending=[False, True, True], kind="mergesort"))
+    canonica = peso.drop_duplicates(chave)[chave + ["cidade", "uf"]]
+    grafias = (peso.groupby(chave, dropna=False)
+                   .apply(lambda g: tuple(sorted({(str(c), str(u)) for c, u in zip(g["cidade"], g["uf"])})),
+                          include_groups=False)
+                   .rename("grafias_banco").reset_index())
+    somado = df.groupby(chave + ["mes"], dropna=False)[["total_mes", "pet_mes", "res_mes"]].sum().reset_index()
+    return (somado.merge(canonica, on=chave, how="left").merge(grafias, on=chave, how="left")
+                  .sort_values("mes", kind="mergesort").reset_index(drop=True))
+
+
 @lru_cache(maxsize=8)
 def calcular_anomalias_macro_cached(
     versao_dados: Any,
@@ -144,6 +168,7 @@ def calcular_anomalias_macro_cached(
 
     df["cidade_norm"] = df["cidade"].astype(str).map(normalizar_cidade)
     df["uf_norm"] = df["uf"].map(normalizar_uf_segura)
+    df = _consolidar_grafias(df)
 
     meses = sorted(df["mes"].unique())
     if len(meses) < 2:
@@ -194,6 +219,7 @@ def calcular_anomalias_macro_cached(
             anomalias.append({
                 "cidade": row.cidade_norm,
                 "cidade_banco": str(row.cidade).strip(),
+                "grafias_banco": row.grafias_banco,
                 "uf": row.uf_norm,
                 "mes_ref": mes_atual,
                 "volume_atual": int(row.total_mes),
@@ -230,22 +256,48 @@ def obter_radar_anomalias_macro() -> Tuple[pd.DataFrame, Dict[str, int], str]:
     """Encapsulador para cálculo do radar de anomalias com verificação de versões ativas."""
     versao_dados = obter_versao_criacoes()
     versao_cidades = obter_versao_cidades_risco()
-    return calcular_anomalias_macro_cached(versao_dados, versao_cidades, versao_schema_fix="v5")
+    return calcular_anomalias_macro_cached(versao_dados, versao_cidades, versao_schema_fix="v6")
+
+
+def _ler_ocorrencias_por_grafias(conn, grafias) -> pd.DataFrame:
+    """Ocorrências (fora informativos/consultas) de todas as grafias (cidade, uf) de um município."""
+    cidades_g = sorted({c for c, _ in grafias})
+    ufs_g = sorted({u for _, u in grafias})
+    return pd.read_sql_query(f"""
+        SELECT 
+            data, id_assistencia, titular, cpf, telefone, placa, 
+            servico, bairro, cidade, uf, latitude, longitude, empresa_cliente
+        FROM criacoes_diarias
+        WHERE UPPER(uf) IN (SELECT UPPER(value) FROM json_each(?))
+          AND UPPER(cidade) IN (SELECT UPPER(value) FROM json_each(?))
+          AND uf IN ({",".join("?" * len(ufs_g))})
+          AND cidade IN ({",".join("?" * len(cidades_g))})
+          AND UPPER(servico) NOT LIKE '%INFORMATIV%'
+          AND UPPER(servico) NOT LIKE '%CONSULTA%'
+        ORDER BY data DESC
+    """, conn, params=[json.dumps(ufs_g), json.dumps(cidades_g), *ufs_g, *cidades_g],
+        dtype={"latitude": "float64", "longitude": "float64"})
 
 
 def extrair_top_infratores_municipio(
     cidade: str,
     uf: str,
     cidade_banco: str = "",
-    limite: int = 10
+    limite: int = 10,
+    grafias: Any = None,
 ) -> Dict[str, Any]:
     """
+    `grafias`: pares (cidade, uf) exatamente como gravados no banco — vindos de
+    `grafias_banco` do radar. Quando informados, o funil reúne as ocorrências
+    de todas as grafias do município (o mesmo conjunto que o radar somou).
+
     Versão com cache por (município, versão de criacoes_diarias): reabrir o
     Centro de Comando ou alternar entre praças já vistas não refaz a consulta.
     Devolve cópias dos DataFrames para que quem chama possa alterá-los sem
     contaminar o cache.
     """
-    res = _extrair_top_infratores_cached(cidade, uf, cidade_banco, limite, obter_versao_criacoes())
+    grafias_t = tuple(sorted({(str(c), str(u)) for c, u in grafias})) if grafias else ()
+    res = _extrair_top_infratores_cached(cidade, uf, cidade_banco, limite, obter_versao_criacoes(), grafias_t)
     return {k: (v.copy() if isinstance(v, pd.DataFrame) else (list(v) if isinstance(v, list) else v))
             for k, v in res.items()}
 
@@ -257,6 +309,7 @@ def _extrair_top_infratores_cached(
     cidade_banco: str,
     limite: int,
     versao_dados: Any,
+    grafias: tuple = (),
 ) -> Dict[str, Any]:
     """
     Funil da Tela 4: Localiza todas as assistências de um município alertado
@@ -271,46 +324,49 @@ def _extrair_top_infratores_cached(
     uf_busca = normalizar_uf_segura(uf)
 
     try:
-        query = """
-            SELECT 
-                data, id_assistencia, titular, cpf, telefone, placa, 
-                servico, bairro, cidade, uf, latitude, longitude, empresa_cliente
-            FROM criacoes_diarias
-            WHERE (UPPER(cidade) = ? OR UPPER(cidade) = ?)
-              AND UPPER(uf) = ?
-              AND UPPER(servico) NOT LIKE '%INFORMATIV%'
-              AND UPPER(servico) NOT LIKE '%CONSULTA%'
-            ORDER BY data DESC
-        """
-        df = pd.read_sql_query(query, conn, params=[cidade_banco_busca, cidade_norm_busca, uf_busca])
+        if grafias:
+            df = _ler_ocorrencias_por_grafias(conn, grafias)
+        else:
+            query = """
+                SELECT 
+                    data, id_assistencia, titular, cpf, telefone, placa, 
+                    servico, bairro, cidade, uf, latitude, longitude, empresa_cliente
+                FROM criacoes_diarias
+                WHERE (UPPER(cidade) = ? OR UPPER(cidade) = ?)
+                  AND UPPER(uf) = ?
+                  AND UPPER(servico) NOT LIKE '%INFORMATIV%'
+                  AND UPPER(servico) NOT LIKE '%CONSULTA%'
+                ORDER BY data DESC
+            """
+            df = pd.read_sql_query(query, conn, params=[cidade_banco_busca, cidade_norm_busca, uf_busca])
         
-        # Fallback defensivo: se não encontrar por correspondência direta de string no SQL,
-        # filtra a UF e normaliza via Python para garantir que nenhuma praça acentuada seja perdida
-        # Mesma regra de antes (normalizar_cidade(cidade) == cidade buscada),
-        # mas aplicada só aos nomes DISTINTOS de cidade da UF — antes a UF
-        # inteira era carregada no pandas para normalizar linha a linha.
-        if df.empty:
-            nomes_uf = [r[0] for r in conn.execute(
-                "SELECT DISTINCT cidade FROM criacoes_diarias WHERE UPPER(uf) = ?", [uf_busca]
-            ).fetchall()]
-            grafias = [c for c in nomes_uf if c is not None and normalizar_cidade(str(c)) == cidade_norm_busca]
-            if grafias:
-                marcadores = ",".join("?" * len(grafias))
-                query_fallback = f"""
-                    SELECT
-                        data, id_assistencia, titular, cpf, telefone, placa,
-                        servico, bairro, cidade, uf, latitude, longitude, empresa_cliente
-                    FROM criacoes_diarias
-                    WHERE UPPER(uf) = ?
-                      AND UPPER(cidade) IN (SELECT UPPER(value) FROM json_each(?))
-                      AND cidade IN ({marcadores})
-                      AND UPPER(servico) NOT LIKE '%INFORMATIV%'
-                      AND UPPER(servico) NOT LIKE '%CONSULTA%'
-                """
-                # dtype fixo: o fallback antigo lia a UF inteira, onde sempre há coordenadas,
-                # então latitude/longitude vinham como float (NaN quando ausentes).
-                df = pd.read_sql_query(query_fallback, conn, params=[uf_busca, json.dumps(grafias), *grafias],
-                                       dtype={"latitude": "float64", "longitude": "float64"})
+            # Fallback defensivo: se não encontrar por correspondência direta de string no SQL,
+            # filtra a UF e normaliza via Python para garantir que nenhuma praça acentuada seja perdida
+            # Mesma regra de antes (normalizar_cidade(cidade) == cidade buscada),
+            # mas aplicada só aos nomes DISTINTOS de cidade da UF — antes a UF
+            # inteira era carregada no pandas para normalizar linha a linha.
+            if df.empty:
+                nomes_uf = [r[0] for r in conn.execute(
+                    "SELECT DISTINCT cidade FROM criacoes_diarias WHERE UPPER(uf) = ?", [uf_busca]
+                ).fetchall()]
+                grafias_uf = [c for c in nomes_uf if c is not None and normalizar_cidade(str(c)) == cidade_norm_busca]
+                if grafias_uf:
+                    marcadores = ",".join("?" * len(grafias_uf))
+                    query_fallback = f"""
+                        SELECT
+                            data, id_assistencia, titular, cpf, telefone, placa,
+                            servico, bairro, cidade, uf, latitude, longitude, empresa_cliente
+                        FROM criacoes_diarias
+                        WHERE UPPER(uf) = ?
+                          AND UPPER(cidade) IN (SELECT UPPER(value) FROM json_each(?))
+                          AND cidade IN ({marcadores})
+                          AND UPPER(servico) NOT LIKE '%INFORMATIV%'
+                          AND UPPER(servico) NOT LIKE '%CONSULTA%'
+                    """
+                    # dtype fixo: o fallback antigo lia a UF inteira, onde sempre há coordenadas,
+                    # então latitude/longitude vinham como float (NaN quando ausentes).
+                    df = pd.read_sql_query(query_fallback, conn, params=[uf_busca, json.dumps(grafias_uf), *grafias_uf],
+                                           dtype={"latitude": "float64", "longitude": "float64"})
     except Exception:
         df = pd.DataFrame()
     finally:

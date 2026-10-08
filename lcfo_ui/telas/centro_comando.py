@@ -158,7 +158,8 @@ def _montar_radar(ctx: "Pagina", df_ano, kpis_ano) -> None:
                 dados_inf = await run.io_bound(
                     extrair_top_infratores_municipio,
                     cidade=anomalia_alvo["cidade"], uf=anomalia_alvo["uf"],
-                    cidade_banco=anomalia_alvo.get("cidade_banco", "")
+                    cidade_banco=anomalia_alvo.get("cidade_banco", ""),
+                    grafias=anomalia_alvo.get("grafias_banco"),
                 )
                 if box_infratores.is_deleted or minha_vez != estado_inf["seq"]:
                     return
