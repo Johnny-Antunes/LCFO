@@ -95,3 +95,55 @@ async def test_atalhos_de_painel_lateral(user: User) -> None:
     await _clicar(user, _botoes_com_icone(user, "menu_open"))   # esconde a sidebar
     await _clicar(user, _botoes_com_icone(user, "menu_open"))   # mostra de novo
     await user.should_see("Toggle notes (Ctrl+L)")
+
+
+async def test_centro_comando_carrega_radar_em_segundo_plano(user: User) -> None:
+    await user.open("/")
+    await _clicar(user, _botoes_com_icone(user, "dashboard"))
+    await user.should_see("Centro de Comando Proativo")          # cabeçalho aparece na hora
+    await user.should_not_see("Calculando o radar territorial", retries=300)  # radar chega depois (thread)
+    if _tem_anomalias():
+        await user.should_see("Desdobramento Investigativo", retries=5)
+    else:
+        await user.should_see("É necessário ingerir arquivos em Criações Diárias", retries=5)
+
+
+def _tem_anomalias() -> bool:
+    from anomalias_engine import obter_radar_anomalias_macro
+    return not obter_radar_anomalias_macro()[0].empty
+
+
+async def test_centro_comando_funil_e_autuacao(user: User, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fluxo completo com uma anomalia simulada: radar -> funil do município (assíncrono) -> autuar caso."""
+    import pandas as pd
+    import database
+    from lcfo_ui.telas import centro_comando
+
+    conn = database.get_db_connection()
+    try:
+        df_ocorr = pd.read_sql_query("SELECT * FROM assistencias LIMIT 40", conn)
+    finally:
+        conn.close()
+    df_ano = pd.DataFrame([{
+        "cidade": "CIDADE TESTE", "cidade_banco": "CIDADE TESTE", "uf": "SP", "mes_ref": "2026-07",
+        "volume_atual": 40, "media_hist": 2.0, "desvio_macro": "+20.0x", "meses_ativos_hist": 5,
+        "pet_atual": 9, "media_pet": 0.5, "res_atual": 0, "media_res": 0.0,
+        "alertas": ["Explosão de Volume Macro"], "alertas_str": "Explosão de Volume Macro",
+        "watchlist": "Não", "latitude": -23.5, "longitude": -46.6,
+    }])
+    kpis = {"total_anomalias": 1, "alertas_pet": 0, "alertas_res": 0, "alertas_watchlist": 0, "alertas_sem_hist": 0}
+    top = lambda col: df_ocorr.groupby(col).size().reset_index(name="total").head(5)
+    dados_inf = {
+        "total_ocorrencias": len(df_ocorr), "df_completo": df_ocorr,
+        "top_cpfs": df_ocorr.groupby(["cpf", "titular"]).size().reset_index(name="total").head(5),
+        "top_tels": top("telefone"), "top_placas": top("placa"), "nos_sugeridos": [],
+    }
+    monkeypatch.setattr(centro_comando, "obter_radar_anomalias_macro", lambda: (df_ano, kpis, "2026-07"))
+    monkeypatch.setattr(centro_comando, "extrair_top_infratores_municipio", lambda **k: dados_inf)
+
+    await user.open("/")
+    await _clicar(user, _botoes_com_icone(user, "dashboard"))
+    await user.should_see("Desdobramento Investigativo da Anomalia Municipal", retries=100)
+    await user.should_see("Top Titulares (CPF):", retries=100)
+    await _clicar(user, list(user.find("Autuar Caso a partir Desta Anomalia Territorial").elements))
+    await user.should_see("Promover a Novo Caso", retries=100)  # mesa da descoberta aberta
