@@ -31,6 +31,7 @@ import json
 import sqlite3
 import pandas as pd
 from pathlib import Path
+from collections import OrderedDict
 from functools import lru_cache
 import hashlib
 import re
@@ -91,14 +92,16 @@ def _criar_svg_nodo_flowsint(tipo: str, cor_bg: str, cor_borda: str, is_hub: boo
 
 def obter_versao_assistencias():
     """
-    Assinatura barata do conteúdo de `assistencias` (total + maior id).
-    Ingestão, promoção de descoberta e fusão inserem nessa tabela, então
-    qualquer uma delas muda a versão. caso_membros fica de fora de propósito:
+    Assinatura barata do conteúdo de `assistencias` (maior + menor id, lidos
+    direto da chave primária AUTOINCREMENT). Ingestão, promoção de descoberta
+    e fusão inserem nessa tabela (MAX muda); a releitura forçada apaga tudo e
+    reinsere com ids novos (MIN muda). caso_membros fica de fora de propósito:
     o próprio carregamento do grafo grava nela (resolver_identidade_componente).
     """
     conn = get_db_connection()
     try:
-        row = conn.execute("SELECT COUNT(*), MAX(id) FROM assistencias").fetchone()
+        # Subconsultas separadas: MIN+MAX no mesmo SELECT faz o SQLite varrer a tabela.
+        row = conn.execute("SELECT (SELECT MAX(id) FROM assistencias), (SELECT MIN(id) FROM assistencias)").fetchone()
         return (row[0] or 0, row[1] or 0) if row else (0, 0)
     except Exception:
         return (0, 0)
@@ -194,6 +197,46 @@ def _carregar_redes_cached(versao_dados):
     return G, cluster_info
 
 
+_CACHE_METRICAS = OrderedDict()
+_CACHE_METRICAS_MAX = 32
+
+
+def _metricas_subgrafo(subG_filtrado, versao_dados):
+    """
+    Betweenness (exata) + comunidades do subgrafo — a parte cara de
+    processar_subgrafo_caso (segundos em células de ~1000 nós). O subgrafo
+    é determinado por completo pelos seus nós (na mesma ordem) + versão de
+    `assistencias` (de onde vêm nós, arestas e pesos), então o resultado é
+    reaproveitado ao alternar painéis, mudar foco, layout ou enrich — antes
+    era recalculado a cada clique. Ocultar um nó muda o conjunto -> outra
+    chave. O cálculo em si é exatamente o anterior, sobre o mesmo objeto.
+    Quem chama não deve alterar os dicionários devolvidos.
+    """
+    chave = (tuple(subG_filtrado.nodes), versao_dados)
+    if chave in _CACHE_METRICAS:
+        _CACHE_METRICAS.move_to_end(chave)
+        return _CACHE_METRICAS[chave]
+
+    if len(subG_filtrado) > 2:
+        betweenness_scores = nx.betweenness_centrality(subG_filtrado, weight="distance")
+    else:
+        betweenness_scores = {n: 0.0 for n in subG_filtrado.nodes}
+
+    try:
+        comm_sets = list(nx.community.greedy_modularity_communities(subG_filtrado))
+        comm_map = {}
+        for c_idx, c_set in enumerate(comm_sets):
+            for n in c_set:
+                comm_map[n] = c_idx
+    except Exception:
+        comm_map = {n: 0 for n in subG_filtrado.nodes}
+
+    _CACHE_METRICAS[chave] = (betweenness_scores, comm_map)
+    while len(_CACHE_METRICAS) > _CACHE_METRICAS_MAX:
+        _CACHE_METRICAS.popitem(last=False)
+    return betweenness_scores, comm_map
+
+
 def processar_subgrafo_caso(G, cluster_nodes, filtro_tipos, hub_id, font_slider=11, id_caso="", espacamento=280):
     subG = G.subgraph(cluster_nodes)
     nos_ocultos = obter_set_nos_ocultos(id_caso)
@@ -207,19 +250,7 @@ def processar_subgrafo_caso(G, cluster_nodes, filtro_tipos, hub_id, font_slider=
         peso = data.get("weight", 1)
         subG_filtrado[u][v]["distance"] = 1.0 / float(peso)
 
-    if total_nos > 2:
-        betweenness_scores = nx.betweenness_centrality(subG_filtrado, weight="distance")
-    else:
-        betweenness_scores = {n: 0.0 for n in subG_filtrado.nodes}
-
-    try:
-        comm_sets = list(nx.community.greedy_modularity_communities(subG_filtrado))
-        comm_map = {}
-        for c_idx, c_set in enumerate(comm_sets):
-            for n in c_set:
-                comm_map[n] = c_idx
-    except Exception:
-        comm_map = {n: 0 for n in subG_filtrado.nodes}
+    betweenness_scores, comm_map = _metricas_subgrafo(subG_filtrado, obter_versao_assistencias())
 
     posicoes_precalculadas = {}
     layout_salvo = carregar_layout_caso(id_caso) if id_caso else {}

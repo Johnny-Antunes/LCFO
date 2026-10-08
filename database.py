@@ -97,6 +97,29 @@ def garantir_schema_db():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_criacao_cpf ON criacoes_diarias(cpf)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_criacao_tel ON criacoes_diarias(telefone)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_criacao_placa ON criacoes_diarias(placa)")
+        # Índice por expressão: atende exatamente os filtros "UPPER(uf) = ?" e
+        # "UPPER(cidade) = ?" do funil do Centro de Comando, que antes varriam
+        # a tabela inteira. Construído uma única vez (pode levar alguns
+        # segundos na primeira abertura com bases grandes).
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_criacao_uf_cidade_upper ON criacoes_diarias(UPPER(uf), UPPER(cidade))")
+
+        # Agregado mensal por município do radar de anomalias, persistido e
+        # atualizado de forma incremental (só as linhas novas de cada
+        # ingestão) — ver anomalias_engine._ler_agregado_mensal.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS cache_agregado_criacoes (
+                cidade TEXT, uf TEXT, mes TEXT,
+                total_mes INTEGER, pet_mes INTEGER, res_mes INTEGER
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS cache_agregado_criacoes_meta (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                esquema TEXT,
+                ultimo_id INTEGER,
+                min_id INTEGER
+            )
+        """)
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS casos_investigacao (
@@ -770,6 +793,18 @@ def obter_versao_cidades_risco():
         conn.close()
 
 
+def invalidar_agregados_criacoes(cursor):
+    """
+    Descarta o agregado mensal persistido do radar e avança a geração em
+    memória — usado quando criacoes_diarias muda de um jeito que não é só
+    "acrescentar linhas" (releitura forçada, reparo de codificação).
+    """
+    global _GERACAO_CRIACOES
+    _GERACAO_CRIACOES += 1
+    cursor.execute("DELETE FROM cache_agregado_criacoes")
+    cursor.execute("DELETE FROM cache_agregado_criacoes_meta")
+
+
 def reparar_mojibake_historico(progress_callback=None):
     conn = get_db_connection()
     total_corrigidos = {
@@ -849,6 +884,9 @@ def reparar_mojibake_historico(progress_callback=None):
         if lote_cid:
             cursor.executemany("UPDATE cidades_risco SET cidade = ? WHERE id = ?", lote_cid)
             total_corrigidos["cidades_risco"] = len(lote_cid)
+
+        if total_corrigidos["criacoes_diarias_texto"] or total_corrigidos["criacoes_diarias_coords"]:
+            invalidar_agregados_criacoes(cursor)
 
         conn.commit()
         return total_corrigidos
@@ -1464,6 +1502,7 @@ def carregar_criacoes_diarias_para_sqlite(caminho_pasta_str, forcar_releitura=Fa
     if forcar_releitura:
         cursor.execute("DELETE FROM criacoes_diarias")
         cursor.execute("DELETE FROM arquivos_processados WHERE tipo_base = 'CRIACAO'")
+        invalidar_agregados_criacoes(cursor)
         conn.commit()
 
     cursor.execute("SELECT nome_arquivo FROM arquivos_processados WHERE tipo_base = 'CRIACAO'")
@@ -1672,17 +1711,30 @@ def cruzar_com_criacoes_diarias(cpfs_conhecidos, tels_conhecidos, placas_conheci
     return resumo, df_matches, df_novos
 
 
+_GERACAO_CRIACOES = 0
+
+
 def obter_versao_criacoes():
+    """
+    Assinatura do conteúdo de criacoes_diarias, usada como chave dos caches.
+    MIN/MAX(id) saem direto da chave primária (instantâneo); o COUNT(*)
+    anterior varria a tabela inteira a cada chamada (~1,3s em bases grandes,
+    pago em toda abertura do dashboard mesmo com o resultado em cache).
+    Ingestão só acrescenta linhas (MAX muda); releitura forçada e reparo de
+    codificação avançam _GERACAO_CRIACOES via invalidar_agregados_criacoes.
+    """
     conn = get_db_connection()
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) as total, MAX(id) as max_id FROM criacoes_diarias")
+        # MIN e MAX em subconsultas separadas: juntos no mesmo SELECT o SQLite
+        # perde a otimização pela chave primária e varre a tabela inteira.
+        cursor.execute("SELECT (SELECT MAX(id) FROM criacoes_diarias) AS max_id, (SELECT MIN(id) FROM criacoes_diarias) AS min_id")
         row = cursor.fetchone()
-        if row and row["total"]:
-            return (row["total"], row["max_id"] or 0)
-        return (0, 0)
+        if row and row["max_id"]:
+            return (row["max_id"], row["min_id"] or 0, _GERACAO_CRIACOES)
+        return (0, 0, _GERACAO_CRIACOES)
     except Exception:
-        return (0, 0)
+        return (0, 0, _GERACAO_CRIACOES)
     finally:
         conn.close()
 

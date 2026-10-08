@@ -17,6 +17,8 @@ AJUSTES DESTA RODADA:
 
 from typing import Tuple, Dict, Any, List
 import sqlite3
+import json
+import threading
 import pandas as pd
 from functools import lru_cache
 
@@ -27,6 +29,93 @@ from database import (
     obter_cidades_risco_set
 )
 from utils import normalizar_cidade, obter_coordenadas, normalizar_uf_segura
+
+
+# Mesmos filtros e somas da consulta original. UPPER() foi retirado porque o
+# LIKE do SQLite já ignora maiúsculas/minúsculas em ASCII (e o UPPER() do
+# SQLite também só converte ASCII) — resultado idêntico, sem chamar uma
+# função por linha. "id > ?" permite agregar só as linhas novas.
+_SQL_AGREGADO_MENSAL = """
+    SELECT
+        cidade,
+        uf,
+        strftime('%Y-%m', data) as mes,
+        COUNT(*) as total_mes,
+        SUM(CASE WHEN servico LIKE '%PET%' OR servico LIKE '%VETERIN%' THEN 1 ELSE 0 END) as pet_mes,
+        SUM(CASE WHEN servico LIKE '%ELETRIC%' OR servico LIKE '%ENCANAD%' OR servico LIKE '%CHAVEIR%' OR servico LIKE '%DESENTUP%' OR servico LIKE '%HIDRAUL%' THEN 1 ELSE 0 END) as res_mes
+    FROM criacoes_diarias
+    WHERE id > ?
+      AND data IS NOT NULL AND data != ''
+      AND cidade IS NOT NULL AND cidade != ''
+      AND cidade NOT LIKE '%NAO%LOCALIZ%'
+      AND cidade NOT LIKE '%INFORMATIV%'
+      AND servico NOT LIKE '%INFORMATIV%'
+      AND servico NOT LIKE '%CONSULTA%'
+    GROUP BY cidade, uf, mes
+"""
+_ESQUEMA_AGREGADO = "v1"
+_LOCK_AGREGADO = threading.Lock()
+
+
+def _ler_agregado_mensal(conn) -> pd.DataFrame:
+    """
+    Totais mensais por município, equivalentes ao GROUP BY sobre toda a
+    criacoes_diarias, mas mantidos numa tabela persistida e atualizados só
+    com as linhas novas (id > último processado). A varredura completa
+    (lenta em bases grandes) acontece uma única vez — não a cada reinício
+    do app nem a cada ingestão.
+
+    Refaz do zero quando o conjunto deixa de ser "só acréscimo": linhas
+    apagadas do início (MIN(id) mudou), tabela encolheu (MAX(id) menor) ou
+    invalidação explícita (releitura forçada / reparo de codificação apagam
+    a meta — ver database.invalidar_agregados_criacoes).
+    """
+    with _LOCK_AGREGADO:
+        cur = conn.cursor()
+        cur.execute("BEGIN IMMEDIATE")
+        try:
+            # MIN e MAX em subconsultas separadas: juntos no mesmo SELECT o SQLite
+            # perde a otimização pela chave primária e varre a tabela inteira.
+            cur.execute("SELECT (SELECT MAX(id) FROM criacoes_diarias) AS max_id, (SELECT MIN(id) FROM criacoes_diarias) AS min_id")
+            r = cur.fetchone()
+            max_id, min_id = (r["max_id"] or 0), (r["min_id"] or 0)
+
+            cur.execute("SELECT esquema, ultimo_id, min_id FROM cache_agregado_criacoes_meta WHERE id = 1")
+            meta = cur.fetchone()
+            reconstruir = (
+                meta is None
+                or meta["esquema"] != _ESQUEMA_AGREGADO
+                or meta["min_id"] != min_id
+                or max_id < (meta["ultimo_id"] or 0)
+            )
+            ultimo_id = 0 if reconstruir else (meta["ultimo_id"] or 0)
+            if reconstruir:
+                cur.execute("DELETE FROM cache_agregado_criacoes")
+
+            if max_id > ultimo_id or reconstruir:
+                cur.execute(
+                    "INSERT INTO cache_agregado_criacoes (cidade, uf, mes, total_mes, pet_mes, res_mes) "
+                    + _SQL_AGREGADO_MENSAL, (ultimo_id,)
+                )
+                cur.execute(
+                    "INSERT OR REPLACE INTO cache_agregado_criacoes_meta (id, esquema, ultimo_id, min_id) VALUES (1, ?, ?, ?)",
+                    (_ESQUEMA_AGREGADO, max_id, min_id),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+
+    # Cada ingestão acrescenta grupos parciais; somar de novo por
+    # (cidade, uf, mes) dá exatamente o total da consulta original
+    # (o GROUP BY trata NULL como um grupo só, como antes).
+    return pd.read_sql_query("""
+        SELECT cidade, uf, mes,
+               SUM(total_mes) AS total_mes, SUM(pet_mes) AS pet_mes, SUM(res_mes) AS res_mes
+        FROM cache_agregado_criacoes
+        GROUP BY cidade, uf, mes
+        ORDER BY mes ASC
+    """, conn)
 
 
 @lru_cache(maxsize=8)
@@ -44,25 +133,7 @@ def calcular_anomalias_macro_cached(
     """
     conn = get_db_connection()
     try:
-        query = """
-            SELECT 
-                cidade, 
-                uf, 
-                strftime('%Y-%m', data) as mes, 
-                COUNT(*) as total_mes,
-                SUM(CASE WHEN UPPER(servico) LIKE '%PET%' OR UPPER(servico) LIKE '%VETERIN%' THEN 1 ELSE 0 END) as pet_mes,
-                SUM(CASE WHEN UPPER(servico) LIKE '%ELETRIC%' OR UPPER(servico) LIKE '%ENCANAD%' OR UPPER(servico) LIKE '%CHAVEIR%' OR UPPER(servico) LIKE '%DESENTUP%' OR UPPER(servico) LIKE '%HIDRAUL%' THEN 1 ELSE 0 END) as res_mes
-            FROM criacoes_diarias
-            WHERE data IS NOT NULL AND data != '' 
-              AND cidade IS NOT NULL AND cidade != ''
-              AND UPPER(cidade) NOT LIKE '%NAO%LOCALIZ%'
-              AND UPPER(cidade) NOT LIKE '%INFORMATIV%'
-              AND UPPER(servico) NOT LIKE '%INFORMATIV%'
-              AND UPPER(servico) NOT LIKE '%CONSULTA%'
-            GROUP BY cidade, uf, mes
-            ORDER BY mes ASC
-        """
-        df = pd.read_sql_query(query, conn)
+        df = _ler_agregado_mensal(conn)
     except Exception:
         df = pd.DataFrame()
     finally:
@@ -169,6 +240,25 @@ def extrair_top_infratores_municipio(
     limite: int = 10
 ) -> Dict[str, Any]:
     """
+    Versão com cache por (município, versão de criacoes_diarias): reabrir o
+    Centro de Comando ou alternar entre praças já vistas não refaz a consulta.
+    Devolve cópias dos DataFrames para que quem chama possa alterá-los sem
+    contaminar o cache.
+    """
+    res = _extrair_top_infratores_cached(cidade, uf, cidade_banco, limite, obter_versao_criacoes())
+    return {k: (v.copy() if isinstance(v, pd.DataFrame) else (list(v) if isinstance(v, list) else v))
+            for k, v in res.items()}
+
+
+@lru_cache(maxsize=32)
+def _extrair_top_infratores_cached(
+    cidade: str,
+    uf: str,
+    cidade_banco: str,
+    limite: int,
+    versao_dados: Any,
+) -> Dict[str, Any]:
+    """
     Funil da Tela 4: Localiza todas as assistências de um município alertado
     e identifica os principais operadores (CPFs, telefones e placas) causadores do pico.
     
@@ -196,20 +286,31 @@ def extrair_top_infratores_municipio(
         
         # Fallback defensivo: se não encontrar por correspondência direta de string no SQL,
         # filtra a UF e normaliza via Python para garantir que nenhuma praça acentuada seja perdida
+        # Mesma regra de antes (normalizar_cidade(cidade) == cidade buscada),
+        # mas aplicada só aos nomes DISTINTOS de cidade da UF — antes a UF
+        # inteira era carregada no pandas para normalizar linha a linha.
         if df.empty:
-            query_fallback = """
-                SELECT 
-                    data, id_assistencia, titular, cpf, telefone, placa, 
-                    servico, bairro, cidade, uf, latitude, longitude, empresa_cliente
-                FROM criacoes_diarias
-                WHERE UPPER(uf) = ?
-                  AND UPPER(servico) NOT LIKE '%INFORMATIV%'
-                  AND UPPER(servico) NOT LIKE '%CONSULTA%'
-            """
-            df_uf = pd.read_sql_query(query_fallback, conn, params=[uf_busca])
-            if not df_uf.empty:
-                df_uf["cid_temp"] = df_uf["cidade"].astype(str).map(normalizar_cidade)
-                df = df_uf[df_uf["cid_temp"] == cidade_norm_busca].drop(columns=["cid_temp"])
+            nomes_uf = [r[0] for r in conn.execute(
+                "SELECT DISTINCT cidade FROM criacoes_diarias WHERE UPPER(uf) = ?", [uf_busca]
+            ).fetchall()]
+            grafias = [c for c in nomes_uf if c is not None and normalizar_cidade(str(c)) == cidade_norm_busca]
+            if grafias:
+                marcadores = ",".join("?" * len(grafias))
+                query_fallback = f"""
+                    SELECT
+                        data, id_assistencia, titular, cpf, telefone, placa,
+                        servico, bairro, cidade, uf, latitude, longitude, empresa_cliente
+                    FROM criacoes_diarias
+                    WHERE UPPER(uf) = ?
+                      AND UPPER(cidade) IN (SELECT UPPER(value) FROM json_each(?))
+                      AND cidade IN ({marcadores})
+                      AND UPPER(servico) NOT LIKE '%INFORMATIV%'
+                      AND UPPER(servico) NOT LIKE '%CONSULTA%'
+                """
+                # dtype fixo: o fallback antigo lia a UF inteira, onde sempre há coordenadas,
+                # então latitude/longitude vinham como float (NaN quando ausentes).
+                df = pd.read_sql_query(query_fallback, conn, params=[uf_busca, json.dumps(grafias), *grafias],
+                                       dtype={"latitude": "float64", "longitude": "float64"})
     except Exception:
         df = pd.DataFrame()
     finally:
