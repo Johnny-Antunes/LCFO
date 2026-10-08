@@ -36,6 +36,10 @@ from graph_engine import (
 from correlation_engine import calcular_score_caso, obter_scores_triagem
 from anomalias_engine import obter_radar_anomalias_macro, extrair_top_infratores_municipio
 from utils import formatar_mencoes_forenses
+from database import marcar_entidades_conhecidas
+from territorio_engine import (
+    montar_dados_mapa_radar, resumo_do_mes, montar_payload_mapa_caso, carregar_municipios_ibge,
+)
 
 from lcfo_ui.perf import medir
 
@@ -52,6 +56,7 @@ cruzar_com_criacoes_diarias = medir(cruzar_com_criacoes_diarias)
 obter_radar_expansoes = medir(obter_radar_expansoes)
 carregar_arquivos_para_sqlite = medir(carregar_arquivos_para_sqlite)
 carregar_criacoes_diarias_para_sqlite = medir(carregar_criacoes_diarias_para_sqlite)
+montar_dados_mapa_radar = medir(montar_dados_mapa_radar)
 
 __all__ = [
     "CAMINHO_REDE_OFICIAL",
@@ -104,6 +109,11 @@ __all__ = [
     "obter_radar_anomalias_macro",
     "extrair_top_infratores_municipio",
     "formatar_mencoes_forenses",
+    "marcar_entidades_conhecidas",
+    "montar_dados_mapa_radar",
+    "resumo_do_mes",
+    "montar_payload_mapa_caso",
+    "carregar_municipios_ibge",
 ]
 
 

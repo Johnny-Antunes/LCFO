@@ -10,7 +10,7 @@ original.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Dict, Optional
 
 from lcfo_ui.estado import SessionState
 
@@ -41,3 +41,6 @@ class Pagina:
         self.renderizar_painel_analises: Optional[Callable[..., None]] = None
         self.abrir_dialog_novo_sketch: Optional[Callable[[str], None]] = None
         self.abrir_confirmacao_remocao_sketch: Optional[Callable[..., None]] = None
+
+        # Receptores de mensagens de iframes (chave -> callback(valor)), além do grafo.
+        self.receptores_iframe: Dict[str, Callable[[Dict[str, Any]], None]] = {}

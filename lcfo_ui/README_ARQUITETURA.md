@@ -17,6 +17,7 @@ inteira vive neste pacote, um assunto por arquivo.
 | `tema.py` | CSS global |
 | `js_globais.py` | JS global: ponte postMessage do grafo, resize de painéis, bloqueio de atalhos |
 | `grafo.py` | Componente do grafo (iframe vis.js), transporte do payload por arquivo, `montar_payload_grafo` |
+| `mapa.py` | Componente do mapa territorial (iframe Canvas em `componente_mapa/`), mesmo transporte do grafo |
 | `ponte_grafo.py` | Mensagens vindas do grafo (clique, layout, enrich, seleção) |
 | `navegacao.py` | `abrir_caso_overview`, `abrir_mesa_sketch`, `voltar_ao_dashboard`, ... |
 | `navbar.py`, `rail.py`, `sidebar.py` | Moldura da página |
@@ -25,6 +26,19 @@ inteira vive neste pacote, um assunto por arquivo.
 | `workspace.py` | Decide qual tela desenhar |
 | `telas/*.py` | Uma tela por arquivo: `casos`, `overview`, `mesa`, `base_mestra`, `watchlist`, `centro_comando` |
 | `telas/paineis/*.py` | Um painel da mesa por arquivo + registro em `paineis/__init__.py` |
+
+## Fora do pacote
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `territorio_engine.py` | Junção município → código IBGE, alertas do radar mês a mês (mesmas regras do radar), payloads do mapa |
+| `componente_mapa/` | Mapa em Canvas 2D sem dependências: `geografia.js` (malha → Path2D, câmera), `cores.js` (OKLab), `mapa.js` (desenho, drill, linha do tempo, ponte). Adaptado de open-apuracao-brazil (MIT) |
+| `componente_mapa/data/brasil.topo.json` | Malha própria (IBGE, Censo 2022), gerada por `tools/gerar_malha.py` |
+| `tools/gerar_malha.py` | Regera a malha a partir das APIs do IBGE (precisa de internet; rodar só se o IBGE atualizar a malha) |
+| `tools/gerar_criacoes_teste.py` | Gera Criações Diárias sintéticas com cenários de alerta plantados; `--remover` apaga do banco |
+
+Testar o mapa isolado (sem o app): `python -m http.server` dentro de `componente_mapa/` e abrir
+`index.html?payload=_payloads/arquivo.json&uf=SP&metrica=volume`.
 
 ## Como evoluir sem perder recursos
 

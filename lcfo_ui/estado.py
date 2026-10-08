@@ -43,3 +43,14 @@ class SessionState:
         self.municipio_foco_funil: Optional[str] = None
         # Sketches/descobertas cuja mesa já foi preparada nesta sessão (caches quentes).
         self.mesas_aquecidas: Set[Any] = set()
+
+        # Centro de Comando (cockpit territorial)
+        self.radar_mes: Optional[int] = None          # índice do mês na linha do tempo
+        self.radar_uf: Optional[str] = None
+        self.radar_mun: Optional[str] = None          # código IBGE do município aberto
+        self.radar_visao = "mapa"                     # "mapa" | "tabela"
+        self.radar_ordem = "criticos"                 # "criticos" | "volume" | "az"
+        self.radar_filtro = 0                         # bit do alerta (0 = todos)
+        self.radar_metrica = "alerta"
+        self.radar_unidade = "municipios"
+        self.radar_sidebar_recolhida = False

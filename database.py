@@ -1912,3 +1912,29 @@ def corrigir_datas_pela_origem(pasta_blacklist: str, pasta_criacoes: str, aplica
         return relatorio
     finally:
         conn.close()
+
+
+def marcar_entidades_conhecidas(cpfs, tels, placas) -> Dict[str, set]:
+    """
+    Cruzamento de inteligência do funil: quais CPFs/telefones/placas já
+    aparecem na Blacklist (assistencias) ou na Base Mestra (entidades_suspeitas
+    ativas). Devolve {"blacklist": {"CPF_x", "TEL_y", ...}, "base_mestra": {...}}.
+    """
+    res = {"blacklist": set(), "base_mestra": set()}
+    grupos = [("CPF", "cpf", [c for c in cpfs if c]), ("TEL", "telefone", [t for t in tels if t]),
+              ("PLACA", "placa", [p for p in placas if p])]
+    tipo_mestra = {"CPF": "CPF", "TEL": "TELEFONE", "PLACA": "PLACA"}
+    conn = get_db_connection()
+    try:
+        for pref, col, valores in grupos:
+            if not valores:
+                continue
+            marc = ",".join("?" * len(valores))
+            for r in conn.execute(f"SELECT DISTINCT {col} FROM assistencias WHERE {col} IN ({marc})", valores):
+                res["blacklist"].add(f"{pref}_{r[0]}")
+            for r in conn.execute(f"SELECT DISTINCT valor FROM entidades_suspeitas WHERE tipo = ? AND valor IN ({marc}) "
+                                  "AND COALESCE(status, '') != 'Removido'", [tipo_mestra[pref], *valores]):
+                res["base_mestra"].add(f"{pref}_{r[0]}")
+        return res
+    finally:
+        conn.close()

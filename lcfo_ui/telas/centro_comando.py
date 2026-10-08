@@ -1,200 +1,460 @@
 """
-Centro de Comando: radar de anomalias territoriais.
+Centro de Comando: cockpit territorial em tela única (sem rolagem de página).
 
-O radar e o funil por município são calculados fora do event loop
-(run.io_bound) com um indicador de carregamento: antes, o cálculo síncrono
-congelava a aplicação inteira e, passando do reconnect_timeout, derrubava a
-conexão ("Connection lost").
+  ┌ cabeçalho: mês · KPIs do mês · % mapeado · Mapa | Tabela ───────────────┐
+  │ esquerda (280px)  │ centro: mapa em Canvas (ou tabela) │ direita (340px) │
+  │ evolução mensal,  │ drill Brasil > UF > município,      │ ranking em      │
+  │ novos / saíram,   │ linha do tempo mensal               │ destaque, ou o  │
+  │ composição        │                                     │ funil do município│
+  └──────────────────────────────────────────────────────────────────────────┘
+
+Os dados (radar mês a mês) são calculados fora do event loop (run.io_bound),
+assim como o funil de cada município. O Python guarda o estado confirmado
+(mês, UF, município); o iframe do mapa responde na hora e avisa o Python.
 """
 
 from __future__ import annotations
 
-import html
+from typing import TYPE_CHECKING, Any, Dict
 
-import pydeck as pdk
+import pandas as pd
 from nicegui import run, ui
 
-from lcfo_ui.servicos import obter_radar_anomalias_macro, extrair_top_infratores_municipio
+from lcfo_ui.mapa import MapaTerritorialNiceGUI
+from lcfo_ui.servicos import (
+    carregar_municipios_ibge, extrair_top_infratores_municipio, marcar_entidades_conhecidas,
+    montar_dados_mapa_radar, resumo_do_mes,
+)
 from lcfo_ui.util_ui import sanitizar_df_para_tabela
 
-from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from lcfo_ui.contexto import Pagina
 
+MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+ALERTA_CURTO = {1: ("Explosão", "#C0625F"), 2: ("Pet", "#C9A66B"), 4: ("Residencial", "#6C93B0"),
+                8: ("Watchlist", "#8F86B5"), 16: ("Sem histórico", "#FF7300")}
+FILTROS = [(0, "Todos"), (1, "Explosão"), (2, "Pet"), (4, "Resid."), (8, "Watchlist"), (16, "Sem hist.")]
+ORDENS = [("criticos", "Críticos"), ("volume", "Volume"), ("az", "A-Z")]
+CLASSE_PILULA = "px-2.5 h-6 rounded-full text-[11px] border"
+PILULA_ATIVA = "bg-[#FF7300]/15 text-[#FF7300] border-[#FF7300]/40"
+PILULA_INATIVA = "bg-[#18181A] text-[#71717A] border-[#2B2B2F] hover:text-white"
+
+
+def _fmt_mes(m: str) -> str:
+    return f"{MESES[int(m[5:7]) - 1]}/{m[:4]}" if m and len(m) >= 7 else str(m)
+
+
+def _fmt_int(n) -> str:
+    return "—" if n is None else f"{int(round(n)):,}".replace(",", ".")
+
+
+def _fmt_razao(r, media=1) -> str:
+    """Desvio sobre a média. Sem média histórica (município novo) a razão do radar
+    divide por 0,4 e vira um número sem sentido (ex.: 100×) — mostra "novo"."""
+    if r is None:
+        return "—"
+    if not media:
+        return "novo"
+    return f"{r:.1f}×".replace(".", ",")
+
+
+def _selos(bits: int) -> str:
+    return "".join(
+        f'<span style="font-size:9px; font-weight:600; padding:1px 6px; border-radius:999px; margin-right:3px;'
+        f'background:{cor}22; color:{cor}; border:1px solid {cor}55;">{rot}</span>'
+        for bit, (rot, cor) in ALERTA_CURTO.items() if bits & bit
+    )
+
+
+def _gravidade(linha: Dict[str, Any]) -> tuple:
+    bits = linha["bits"]
+    pontos = bin(bits).count("1") + (1 if bits & 1 else 0)
+    return (pontos, linha["razao"] or 0, linha["volume"])
+
 
 def _indicador_carregando(texto: str) -> None:
-    with ui.row().classes('items-center gap-3 py-6'):
+    with ui.row().classes('items-center gap-3 py-6 px-2'):
         ui.spinner(size='md', color='orange')
-        ui.label(texto).classes('text-xs text-[#71717A]')
+        ui.label(texto).classes('text-xs text-[#71717A] max-w-xl')
 
 
 def render(ctx: "Pagina") -> None:
-    with ui.column().classes('w-full h-full overflow-y-auto custom-scroll'):
-        with ui.column().classes('w-full max-w-7xl mx-auto p-8 gap-4'):
-            ui.label('Centro de Comando Proativo e Radar de Anomalias Territoriais').classes('text-xl font-bold text-white tracking-tight')
-            ui.label('Detecção estatística de desvios volumétricos municipais, anomalias pet e abusos residenciais.').classes('text-xs text-[#71717A]')
+    st = ctx.st
+    # A gaveta "Cases" (280px) espremeria o mapa: recolhe uma vez ao entrar (Ctrl+B reabre).
+    if not st.radar_sidebar_recolhida:
+        st.radar_sidebar_recolhida = True
+        if st.sidebar_visivel:
+            st.sidebar_visivel = False
+            ui.timer(0.01, ctx.sidebar_container.refresh, once=True)
 
-            area_radar = ui.column().classes('w-full gap-4')
-            with area_radar:
-                _indicador_carregando(
-                    'Calculando o radar territorial... Na primeira abertura após atualizar '
-                    'a ferramenta (ou após uma releitura completa) pode levar alguns minutos; '
-                    'depois disso fica salvo e só as linhas novas de cada ingestão são processadas.'
-                )
+    area = ui.column().classes('w-full h-full gap-0 overflow-hidden')
+    with area:
+        with ui.column().classes('p-6 gap-1'):
+            ui.label('Centro de Comando · Radar Territorial').classes('text-lg font-bold text-white tracking-tight')
+            _indicador_carregando(
+                'Calculando o radar territorial... Na primeira abertura após atualizar a ferramenta '
+                '(ou após uma releitura completa) pode levar alguns minutos; depois disso fica salvo e '
+                'só as linhas novas de cada ingestão são processadas.'
+            )
 
-            async def _carregar_radar():
-                df_ano, kpis_ano, _mes_ref = await run.io_bound(obter_radar_anomalias_macro)
-                if area_radar.is_deleted:
-                    return
-                area_radar.clear()
-                with area_radar:
-                    _montar_radar(ctx, df_ano, kpis_ano)
+    async def _carregar():
+        dados = await run.io_bound(montar_dados_mapa_radar)
+        if area.is_deleted:
+            return
+        area.clear()
+        with area:
+            _montar_cockpit(ctx, dados)
 
-            ui.timer(0.01, _carregar_radar, once=True)
+    ui.timer(0.01, _carregar, once=True)
 
 
-def _montar_radar(ctx: "Pagina", df_ano, kpis_ano) -> None:
-    if df_ano.empty:
-        ui.label('É necessário ingerir arquivos em Criações Diárias para calcular os baselines territoriais.').classes('text-[#71717A]')
-    else:
-        with ui.row().classes('gap-3'):
-            for titulo, valor, cor in [
-                ('MUNICÍPIOS', kpis_ano.get('total_anomalias', 0), 'text-red-400'),
-                ('PET', kpis_ano.get('alertas_pet', 0), 'text-[#C9A66B]'),
-                ('RESIDENCIAL', kpis_ano.get('alertas_res', 0), 'text-[#6C93B0]'),
-                ('WATCHLIST', kpis_ano.get('alertas_watchlist', 0), 'text-[#8F86B5]'),
-            ]:
-                with ui.card().classes('bg-[#18181A] border border-[#2B2B2F] px-3.5 py-1.5 rounded-lg'):
-                    ui.label(titulo).classes('text-[9px] text-[#71717A] font-bold')
-                    ui.label(str(valor)).classes(f'text-sm font-bold {cor}')
+def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
+    st = ctx.st
+    p = dados.get("payload")
+    if not p or len(p["meses"]) < 2:
+        with ui.column().classes('p-8 gap-2'):
+            ui.label('Centro de Comando · Radar Territorial').classes('text-lg font-bold text-white')
+            ui.label('É necessário ingerir arquivos em Criações Diárias para calcular os baselines territoriais.').classes('text-[#71717A]')
+        return
 
-        with ui.tabs().classes('w-full text-xs text-[#71717A] mt-2') as tabs_ano:
-            tab_mapa_ano = ui.tab('Radar Territorial de Anomalias', icon='public')
-            tab_tabela_ano = ui.tab('Fila de Anomalias por Município', icon='list')
+    n_meses = len(p["meses"])
+    if st.radar_mes is None or not (0 <= st.radar_mes < n_meses):
+        st.radar_mes = n_meses - 1
+    if st.radar_mun and st.radar_mun not in dados["indice"]:
+        st.radar_mun = None
+    ibge = carregar_municipios_ibge()
+    estado: Dict[str, Any] = {"resumo": resumo_do_mes(dados, st.radar_mes), "mapa": None, "seq_funil": 0}
 
-        with ui.tab_panels(tabs_ano, value=tab_mapa_ano).classes('w-full bg-transparent p-0 mt-2'):
-            with ui.tab_panel(tab_mapa_ano).classes('p-0'):
-                df_mapa_ano = df_ano.dropna(subset=["latitude", "longitude"]).copy()
-                if not df_mapa_ano.empty:
-                    df_mapa_ano["raio_calc"] = df_mapa_ano["volume_atual"] * 400
-                    camada_anomalias = pdk.Layer(
-                        "ScatterplotLayer", data=df_mapa_ano, get_position="[longitude, latitude]",
-                        get_color="[192, 98, 95, 190]", get_line_color="[255, 255, 255, 220]",
-                        line_width_min_pixels=1.5, stroked=True, get_radius="raio_calc",
-                        radius_min_pixels=7, radius_max_pixels=32, pickable=True, auto_highlight=True
-                    )
-                    view_state_ano = pdk.ViewState(
-                        latitude=float(df_mapa_ano["latitude"].mean()),
-                        longitude=float(df_mapa_ano["longitude"].mean()),
-                        zoom=4.2, pitch=0
-                    )
-                    tooltip_ano = {
-                        "html": "<div style='font-family:sans-serif; padding:6px;'><b style='color:#FF9955; font-size:12px;'>{cidade}/{uf}</b><br/><b>Volume Atual:</b> {volume_atual}<br/><b>Média Histórica:</b> {media_hist}<br/><b>Desvio:</b> {desvio_macro}<br/><b>Padrões:</b> <span style='color:#C9A66B;'>{alertas_str}</span></div>",
-                        "style": {"backgroundColor": "#18181A", "color": "#EDEDED", "border": "1px solid #2B2B2F", "borderRadius": "8px", "fontSize": "11px"}
-                    }
-                    deck_ano = pdk.Deck(layers=[camada_anomalias], initial_view_state=view_state_ano, tooltip=tooltip_ano, map_style="dark")
-                    ui.html(
-                        f'<iframe srcdoc="{html.escape(deck_ano.to_html(as_string=True))}" style="width:100%;height:560px;border:none;border-radius:12px;"></iframe>',
-                        sanitize=False
-                    ).classes('w-full')
-                else:
-                    ui.label('Sem coordenadas disponíveis para plotagem das anomalias.').classes('text-[#71717A]')
+    # ------------------------------------------------------------ sincronização
+    def _recalcular():
+        estado["resumo"] = resumo_do_mes(dados, st.radar_mes)
 
-            with ui.tab_panel(tab_tabela_ano).classes('p-0'):
-                with ui.row().classes('w-full gap-3 mb-2 items-end'):
-                    sel_filtro_alerta = ui.select(
-                        ["TODOS", "Explosão de Volume Macro", "Anomalia em Serviços Pet", "Salto em Serviços Residenciais", "Município em Watchlist de Risco", "Pico sem Histórico Prévio"],
-                        value="TODOS", label='Filtrar Categoria de Alerta:'
-                    ).props('dense outlined').classes('w-72 text-xs')
-                    ipt_busca_cid_ano = ui.input(label='Buscar Município ou UF:', placeholder='Digite cidade ou estado...').props('dense outlined').classes('flex-1 text-xs')
+    def selecionar(uf, mun, mes=None, avisar_mapa=True):
+        mudou_mes = mes is not None and mes != st.radar_mes
+        st.radar_uf, st.radar_mun = uf, mun
+        if mudou_mes:
+            st.radar_mes = mes
+            _recalcular()
+            cabecalho.refresh()
+            if st.radar_visao == "tabela":
+                centro.refresh()
+        # A coluna esquerda mostra a série do recorte aberto (Brasil / UF / município).
+        coluna_esquerda.refresh()
+        coluna_direita.refresh()
+        if avisar_mapa and estado["mapa"] and st.radar_visao == "mapa":
+            estado["mapa"].enviar_estado(st.radar_uf, st.radar_mun, st.radar_mes)
 
-                box_tabela_ano = ui.column().classes('w-full')
+    def ao_mudar_mapa(valor: Dict[str, Any]):
+        tipo = valor.get("tipo")
+        if tipo == "mapa_pronto":
+            estado["mapa"].enviar_estado(st.radar_uf, st.radar_mun, st.radar_mes, st.radar_metrica, st.radar_unidade)
+            return
+        if tipo != "mapa_estado":
+            return
+        st.radar_metrica = valor.get("metrica") or st.radar_metrica
+        st.radar_unidade = valor.get("unidade") or st.radar_unidade
+        mes = valor.get("mes")
+        mudou = (valor.get("uf"), valor.get("municipio")) != (st.radar_uf, st.radar_mun) or (mes is not None and mes != st.radar_mes)
+        if mudou:
+            selecionar(valor.get("uf"), valor.get("municipio"), mes, avisar_mapa=False)
 
-                def _atualizar_tabela_ano():
-                    box_tabela_ano.clear()
-                    df_view = df_ano.copy()
-                    if sel_filtro_alerta.value != "TODOS":
-                        df_view = df_view[df_view["alertas"].apply(lambda lst: sel_filtro_alerta.value in lst)]
-                    if ipt_busca_cid_ano.value:
-                        b_norm = ipt_busca_cid_ano.value.upper().strip()
-                        df_view = df_view[df_view["cidade"].str.upper().str.contains(b_norm) | df_view["uf"].str.upper().str.contains(b_norm)]
-                    with box_tabela_ano:
-                        if df_view.empty:
-                            ui.label('Nenhum município corresponde ao filtro.').classes('text-[#71717A]')
-                        else:
-                            df_exib = df_view[['cidade', 'uf', 'mes_ref', 'volume_atual', 'media_hist', 'desvio_macro', 'meses_ativos_hist', 'pet_atual', 'res_atual', 'alertas_str', 'watchlist']].copy()
-                            df_exib.columns = ['Município', 'UF', 'Mês Ref.', 'Volume Atual', 'Média Histórica', 'Desvio Relativo', 'Meses Ativos', 'Pet (Mês)', 'Residencial (Mês)', 'Padrões', 'Watchlist']
-                            with ui.element('div').classes('w-full').style('max-height: calc(100vh - 460px); overflow: auto;'):
-                                ui.table.from_pandas(sanitizar_df_para_tabela(df_exib), pagination=15).classes('w-full bg-[#18181A] border border-[#2B2B2F] text-xs rounded-xl')
+    # ------------------------------------------------------------ cabeçalho
+    @ui.refreshable
+    def cabecalho():
+        k = estado["resumo"]["kpis"]
+        with ui.row().classes('w-full h-11 shrink-0 items-center gap-4 px-4 border-b border-[#2B2B2F] bg-[#121214] no-wrap'):
+            ui.icon('radar', size='18px').classes('text-[#FF7300]')
+            ui.label('Radar Territorial').classes('text-sm font-bold text-white whitespace-nowrap')
+            ui.label(f"Mês: {_fmt_mes(estado['resumo']['mes'])}").classes(
+                'text-xs text-gray-300 px-2 py-0.5 rounded bg-[#18181A] border border-[#2B2B2F] whitespace-nowrap')
+            pct_mapeado = f"{p['pct_mapeado'] * 100:.1f}".replace(".", ",")
+            ui.html(
+                f"<span style='font-size:11px; color:#A1A1AA; white-space:nowrap;'>"
+                f"<b style='color:#C0625F'>{k['municipios_em_alerta']}</b> municípios em alerta · "
+                f"<b style='color:#EDEDED'>{_fmt_int(k['acionamentos'])}</b> acionamentos "
+                f"({k['pct_em_alerta'] * 100:.0f}% em alerta) · "
+                f"<b style='color:#8F86B5'>{k['watchlist']}</b> watchlist · "
+                f"{pct_mapeado}% mapeado</span>"
+            ).classes('flex-1 min-w-0 overflow-hidden')
+            if dados["auditoria"]:
+                with ui.button(f"{len(dados['auditoria'])} sem código IBGE", icon='rule', color=None).props(
+                        'flat dense no-caps').classes('text-[11px] text-[#C9A66B]'):
+                    with ui.menu().classes('bg-[#18181A] border border-[#2B2B2F] p-2 max-h-80 overflow-y-auto custom-scroll'):
+                        ui.label('Municípios do banco que não casaram com a malha do IBGE').classes('text-[11px] text-[#71717A] mb-1')
+                        for a in dados["auditoria"][:60]:
+                            ui.label(f"{a['cidade']} / {a['uf']} — {_fmt_int(a['total'])} acionamentos").classes('text-xs text-gray-300')
+            with ui.row().classes('gap-1 shrink-0'):
+                for chave, rot, icone in [("mapa", "Mapa", "map"), ("tabela", "Tabela", "table_chart")]:
+                    ativo = st.radar_visao == chave
+                    ui.button(rot, icon=icone, color=None, on_click=lambda c=chave: _trocar_visao(c)).props('flat dense no-caps').classes(
+                        f"{CLASSE_PILULA} {PILULA_ATIVA if ativo else PILULA_INATIVA}")
 
-                ipt_busca_cid_ano.on('keydown.enter', lambda e: _atualizar_tabela_ano())
-                ui.button('Filtrar', on_click=_atualizar_tabela_ano).props('dense').classes('bg-[#222225] hover:bg-[#2B2B2F] text-gray-200 text-xs px-3 h-8 rounded-md border border-[#2B2B2F] mb-2')
-                _atualizar_tabela_ano()
+    def _trocar_visao(v):
+        if st.radar_visao != v:
+            st.radar_visao = v
+            cabecalho.refresh()
+            centro.refresh()
 
-        ui.label('Desdobramento Investigativo da Anomalia Municipal').classes('text-sm font-bold text-gray-300 mt-4')
-        ui.label('Isole um município alertado para consolidar os principais operadores e autuar um caso de conluio regional.').classes('text-xs text-[#71717A] mb-2')
+    # ------------------------------------------------------------ coluna esquerda
+    @ui.refreshable
+    def coluna_esquerda():
+        r = estado["resumo"]
+        if st.radar_mun:
+            serie = [x or 0 for x in p["municipios"][st.radar_mun]["v"]]
+            escopo = f"{ibge[st.radar_mun]['nome']} / {ibge[st.radar_mun]['uf']}"
+        elif st.radar_uf:
+            serie = [sum((d["v"][i] or 0) for c, d in p["municipios"].items() if ibge.get(c, {}).get("uf") == st.radar_uf)
+                     for i in range(n_meses)]
+            escopo = st.radar_uf
+        else:
+            serie, escopo = r["serie_nacional"], "Brasil"
+        ui.label('Evolução mensal').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider')
+        ui.label(f"{escopo} · clique num mês para levar o mapa até ele").classes('text-[10px] text-[#52525B] -mt-1')
+        ui.echart({
+            "backgroundColor": "transparent",
+            "grid": {"left": 34, "right": 8, "top": 10, "bottom": 22},
+            "tooltip": {"trigger": "axis", "backgroundColor": "rgba(24,24,26,.95)", "borderColor": "#2B2B2F",
+                        "textStyle": {"color": "#EDEDED", "fontSize": 11}},
+            "xAxis": {"type": "category", "data": [_fmt_mes(m) for m in p["meses"]],
+                      "axisLabel": {"color": "#71717A", "fontSize": 9}, "axisLine": {"lineStyle": {"color": "#2B2B2F"}}},
+            "yAxis": {"type": "value", "axisLabel": {"color": "#71717A", "fontSize": 9},
+                      "splitLine": {"lineStyle": {"color": "#1F1F23"}}},
+            "series": [{"type": "line", "data": serie, "smooth": True, "symbolSize": 6,
+                        "lineStyle": {"color": "#FF7300", "width": 2}, "itemStyle": {"color": "#FF7300"},
+                        "areaStyle": {"color": "rgba(255,115,0,.08)"},
+                        "markLine": {"symbol": "none", "silent": True, "lineStyle": {"color": "#EDEDED", "type": "dashed", "opacity": .5},
+                                     "data": [{"xAxis": st.radar_mes}], "label": {"show": False}}}],
+        }, on_point_click=lambda e: selecionar(st.radar_uf, st.radar_mun, int(e.data_index))).classes('w-full h-40')
 
-        cidades_opcoes = {}
-        for _, r in df_ano.iterrows():
-            rot = f"{r['cidade']}/{r['uf']} ({r['volume_atual']} acionamentos - {r['desvio_macro']})"
-            cidades_opcoes[rot] = r
+        def lista(titulo, itens, cor):
+            ui.label(f"{titulo} ({len(itens)})").classes('text-[10px] font-semibold uppercase tracking-wider mt-2').style(f'color:{cor}')
+            if not itens:
+                ui.label('nenhum').classes('text-[11px] text-[#52525B]')
+            for cod in itens[:12]:
+                m = ibge.get(cod, {})
+                ui.label(f"{m.get('nome', cod)} / {m.get('uf', '')}").classes(
+                    'text-xs text-gray-300 hover:text-[#FF7300] cursor-pointer truncate').on(
+                    'click', lambda c=cod: selecionar(ibge[c]["uf"], c))
 
-        if cidades_opcoes:
-            sel_cidade_alerta = ui.select(list(cidades_opcoes.keys()), value=list(cidades_opcoes.keys())[0], label='Selecione a Praça em Alerta:').props('dense outlined').classes('w-full text-xs')
+        lista('Novos alertas', r["novos"], '#C0625F')
+        lista('Saíram do alerta', [s["codigo"] for s in r["sairam"]], '#6FA98A')
 
-            box_infratores = ui.column().classes('w-full gap-2 mt-3')
+        k = r["kpis"]
+        tot = max(k["acionamentos"], 1)
+        ui.label('Composição do mês').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider mt-3')
+        for rot, val, cor in [("Pet", k["pet"], "#C9A66B"), ("Residencial", k["residencial"], "#6C93B0"),
+                              ("Outros", k["acionamentos"] - k["pet"] - k["residencial"], "#3F3F46")]:
+            with ui.row().classes('w-full items-center gap-2 no-wrap'):
+                ui.label(rot).classes('text-[11px] text-gray-400 w-20 shrink-0')
+                with ui.element('div').classes('flex-1 h-2 rounded bg-[#1F1F23] overflow-hidden'):
+                    ui.element('div').classes('h-full rounded').style(f'width:{val / tot * 100:.1f}%; background:{cor}')
+                ui.label(f"{val / tot * 100:.0f}%").classes('text-[11px] text-gray-300 w-9 text-right shrink-0')
 
-            estado_inf = {"seq": 0}
+    # ------------------------------------------------------------ centro
+    @ui.refreshable
+    def centro():
+        if st.radar_visao == "mapa":
+            with ui.element('div').classes('relative w-full h-full'):
+                estado["mapa"] = MapaTerritorialNiceGUI(ctx, "mapa_radar", ao_mudar_mapa).render(p)
+            return
+        estado["mapa"] = None
+        linhas = estado["resumo"]["em_alerta"]
+        with ui.column().classes('w-full h-full p-4 overflow-y-auto custom-scroll'):
+            if not linhas:
+                ui.label('Nenhum município em alerta neste mês.').classes('text-[#71717A]')
+                return
+            df = pd.DataFrame([{
+                "Município": l["nome"], "UF": l["uf"], "Volume": l["volume"],
+                "Média Histórica": round(l["media"] or 0, 1), "Desvio": _fmt_razao(l["razao"], l["media"]),
+                "Padrões": " • ".join(l["alertas"]),
+            } for l in sorted(linhas, key=_gravidade, reverse=True)])
+            ui.table.from_pandas(sanitizar_df_para_tabela(df), pagination=20).classes(
+                'w-full bg-[#18181A] border border-[#2B2B2F] text-xs rounded-xl')
 
-            async def _carregar_infratores():
-                # Consulta fora do event loop; "seq" descarta respostas de
-                # cliques anteriores que terminem depois do clique mais novo.
-                estado_inf["seq"] += 1
-                minha_vez = estado_inf["seq"]
-                anomalia_alvo = cidades_opcoes[sel_cidade_alerta.value]
-                box_infratores.clear()
-                with box_infratores:
-                    _indicador_carregando(f"Consolidando operadores de {anomalia_alvo['cidade']}/{anomalia_alvo['uf']}...")
-                dados_inf = await run.io_bound(
-                    extrair_top_infratores_municipio,
-                    cidade=anomalia_alvo["cidade"], uf=anomalia_alvo["uf"],
-                    cidade_banco=anomalia_alvo.get("cidade_banco", ""),
-                    grafias=anomalia_alvo.get("grafias_banco"),
-                )
-                if box_infratores.is_deleted or minha_vez != estado_inf["seq"]:
-                    return
-                box_infratores.clear()
-                with box_infratores:
-                    if dados_inf["total_ocorrencias"] > 0:
-                        with ui.row().classes('w-full gap-4'):
-                            with ui.column().classes('flex-1 gap-1'):
-                                ui.label('Top Titulares (CPF):').classes('text-xs font-bold text-gray-300')
-                                ui.table.from_pandas(sanitizar_df_para_tabela(dados_inf["top_cpfs"])).classes('w-full bg-[#18181A] border border-[#2B2B2F] text-xs rounded-lg')
-                            with ui.column().classes('flex-1 gap-1'):
-                                ui.label('Top Telefones (TEL):').classes('text-xs font-bold text-gray-300')
-                                ui.table.from_pandas(sanitizar_df_para_tabela(dados_inf["top_tels"])).classes('w-full bg-[#18181A] border border-[#2B2B2F] text-xs rounded-lg')
-                            with ui.column().classes('flex-1 gap-1'):
-                                ui.label('Top Veículos (PLACA):').classes('text-xs font-bold text-gray-300')
-                                ui.table.from_pandas(sanitizar_df_para_tabela(dados_inf["top_placas"])).classes('w-full bg-[#18181A] border border-[#2B2B2F] text-xs rounded-lg')
+    # ------------------------------------------------------------ coluna direita
+    @ui.refreshable
+    def coluna_direita():
+        if st.radar_mun:
+            _painel_municipio()
+        else:
+            _ranking()
 
-                        def _autuar_caso():
-                            resumo_funil = {
-                                "alvo_buscado": f"Conluio Regional - {anomalia_alvo['cidade']}/{anomalia_alvo['uf']}",
-                                "termo_limpo": anomalia_alvo["cidade"],
-                                "total_assistencias": dados_inf["total_ocorrencias"],
-                                "qtd_cpfs": len(dados_inf["top_cpfs"]), "qtd_tels": len(dados_inf["top_tels"]),
-                                "qtd_placas": len(dados_inf["top_placas"]),
-                            }
-                            ents_funil = {
-                                "cpfs": list(dados_inf["top_cpfs"]["cpf"]) if not dados_inf["top_cpfs"].empty else [],
-                                "tels": list(dados_inf["top_tels"]["telefone"]) if not dados_inf["top_tels"].empty else [],
-                                "placas": list(dados_inf["top_placas"]["placa"]) if not dados_inf["top_placas"].empty else [],
-                            }
-                            ctx.abrir_descoberta(resumo_funil, dados_inf["df_completo"], ents_funil)
+    def _ranking():
+        linhas = estado["resumo"]["em_alerta"]
+        if st.radar_uf:
+            linhas = [l for l in linhas if l["uf"] == st.radar_uf]
+        if st.radar_filtro:
+            linhas = [l for l in linhas if l["bits"] & st.radar_filtro]
+        if st.radar_ordem == "volume":
+            linhas = sorted(linhas, key=lambda l: l["volume"], reverse=True)
+        elif st.radar_ordem == "az":
+            linhas = sorted(linhas, key=lambda l: (l["nome"], l["uf"]))
+        else:
+            linhas = sorted(linhas, key=_gravidade, reverse=True)
 
-                        ui.button('Autuar Caso a partir Desta Anomalia Territorial', on_click=_autuar_caso).classes('w-full bg-[#FF7300] hover:bg-[#E0670A] text-white text-xs font-semibold h-8 rounded-md mt-2')
-                    else:
-                        ui.label('Nenhuma ocorrência detalhada localizada para os parâmetros deste município.').classes('text-[#71717A]')
+        with ui.row().classes('w-full items-center justify-between'):
+            ui.label('Municípios em destaque' + (f' · {st.radar_uf}' if st.radar_uf else '')).classes('text-sm font-bold text-gray-200')
+            if st.radar_uf:
+                ui.button('Brasil', icon='arrow_upward', color=None, on_click=lambda: selecionar(None, None)).props(
+                    'flat dense no-caps').classes('text-[11px] text-[#71717A]')
+        with ui.row().classes('w-full gap-1 flex-wrap'):
+            for bit, rot in FILTROS:
+                ui.button(rot, color=None, on_click=lambda b=bit: (setattr(st, 'radar_filtro', b), coluna_direita.refresh())).props(
+                    'flat dense no-caps').classes(f"{CLASSE_PILULA} {PILULA_ATIVA if st.radar_filtro == bit else PILULA_INATIVA}")
+        with ui.row().classes('w-full gap-1'):
+            for chave, rot in ORDENS:
+                ui.button(rot, color=None, on_click=lambda c=chave: (setattr(st, 'radar_ordem', c), coluna_direita.refresh())).props(
+                    'flat dense no-caps').classes(f"{CLASSE_PILULA} {PILULA_ATIVA if st.radar_ordem == chave else PILULA_INATIVA}")
 
-            ui.button('Investigar Município Selecionado', on_click=_carregar_infratores).classes('bg-[#222225] hover:bg-[#2B2B2F] text-gray-200 text-xs px-3 h-8 rounded-md border border-[#2B2B2F] mt-2')
-            ui.timer(0.01, _carregar_infratores, once=True)
+        with ui.column().classes('w-full gap-1 flex-1 min-h-0 overflow-y-auto custom-scroll pr-1'):
+            if not linhas:
+                ui.label('Nenhum município em alerta com este filtro.').classes('text-xs text-[#71717A] mt-2')
+            for l in linhas[:200]:
+                with ui.element('div').classes(
+                    'lcfo-linha-ranking w-full p-2 rounded-md bg-[#141416] hover:bg-[#222225] border border-transparent hover:border-[#2B2B2F] cursor-pointer'
+                ).on('click', lambda c=l["codigo"], u=l["uf"]: selecionar(u, c)):
+                    with ui.row().classes('w-full items-center gap-2 no-wrap'):
+                        ui.label(l["uf"]).classes('text-[10px] font-bold text-[#71717A] w-6 shrink-0')
+                        ui.label(l["nome"]).classes('text-xs font-semibold text-gray-200 truncate flex-1')
+                        ui.label(_fmt_razao(l["razao"], l["media"])).classes('text-xs font-bold text-[#FF7300] shrink-0')
+                        ui.label(_fmt_int(l["volume"])).classes('text-[11px] text-gray-400 w-10 text-right shrink-0')
+                    ui.html(_selos(l["bits"])).classes('mt-1 ml-8')
+
+            if not st.radar_uf:
+                por_uf: Dict[str, int] = {}
+                for l in estado["resumo"]["em_alerta"]:
+                    por_uf[l["uf"]] = por_uf.get(l["uf"], 0) + 1
+                if por_uf:
+                    ui.label('Estados').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider mt-3')
+                    for uf, n in sorted(por_uf.items(), key=lambda x: -x[1]):
+                        with ui.row().classes('w-full items-center justify-between px-2 py-1 rounded hover:bg-[#222225] cursor-pointer').on(
+                                'click', lambda u=uf: selecionar(u, None)):
+                            ui.label(uf).classes('text-xs text-gray-300')
+                            ui.label(f"{n} em alerta").classes('text-[11px] text-[#71717A]')
+
+    def _painel_municipio():
+        cod = st.radar_mun
+        info, m, d = dados["indice"][cod], ibge[cod], p["municipios"][cod]
+        i = st.radar_mes
+        bits = d["a"][i]
+        with ui.row().classes('w-full items-center justify-between'):
+            ui.button('Ranking', icon='arrow_back', color=None, on_click=lambda: selecionar(st.radar_uf, None)).props(
+                'flat dense no-caps').classes('text-[11px] text-[#71717A]')
+            ui.label(f"IBGE {cod}").classes('text-[10px] text-[#52525B]')
+        ui.label(f"{m['nome']} / {m['uf']}").classes('text-base font-bold text-white leading-tight')
+        ui.label(f"{_fmt_int(m['pop'])} hab. (Censo 2022) · {_fmt_mes(p['meses'][i])}").classes('text-[11px] text-[#71717A]')
+        ui.html(
+            f"<span style='font-size:11px; color:#A1A1AA'>Volume no mês <b style='color:#EDEDED'>{_fmt_int(d['v'][i])}</b> · "
+            f"média histórica <b style='color:#EDEDED'>{_fmt_int(d['m'][i])}</b> · desvio "
+            f"<b style='color:#FF7300'>{_fmt_razao(d['r'][i], d['m'][i])}</b></span>"
+        )
+        if bits:
+            ui.html(_selos(bits))
+        ui.echart({
+            "backgroundColor": "transparent", "grid": {"left": 28, "right": 6, "top": 6, "bottom": 16},
+            "xAxis": {"type": "category", "data": [MESES[int(x[5:7]) - 1] for x in p["meses"]],
+                      "axisLabel": {"color": "#52525B", "fontSize": 8}, "axisLine": {"lineStyle": {"color": "#2B2B2F"}}},
+            "yAxis": {"type": "value", "axisLabel": {"color": "#52525B", "fontSize": 8}, "splitLine": {"show": False}},
+            "series": [
+                {"type": "bar", "data": [{"value": v or 0, "itemStyle": {"color": "#C0625F" if a else "#3F3F46"}}
+                                         for v, a in zip(d["v"], d["a"])], "barWidth": "60%"},
+                {"type": "line", "data": d["m"], "symbol": "none", "lineStyle": {"color": "#C9A66B", "type": "dashed", "width": 1}},
+            ],
+        }).classes('w-full h-24')
+
+        box = ui.column().classes('w-full gap-2 flex-1 min-h-0 overflow-y-auto custom-scroll pr-1')
+        with box:
+            _indicador_carregando(f"Consolidando operadores de {m['nome']}...")
+
+        async def _carregar_funil():
+            estado["seq_funil"] += 1
+            minha_vez = estado["seq_funil"]
+            dados_inf = await run.io_bound(
+                extrair_top_infratores_municipio, cidade=info["cidade_norm"], uf=info["uf"],
+                cidade_banco=info["cidade_banco"], grafias=info["grafias"])
+            conhecidas = {"blacklist": set(), "base_mestra": set()}
+            if dados_inf["total_ocorrencias"]:
+                conhecidas = await run.io_bound(
+                    marcar_entidades_conhecidas,
+                    list(dados_inf["top_cpfs"]["cpf"]) if not dados_inf["top_cpfs"].empty else [],
+                    list(dados_inf["top_tels"]["telefone"]) if not dados_inf["top_tels"].empty else [],
+                    list(dados_inf["top_placas"]["placa"]) if not dados_inf["top_placas"].empty else [])
+            if box.is_deleted or minha_vez != estado["seq_funil"]:
+                return
+            box.clear()
+            with box:
+                _montar_funil(m, dados_inf, conhecidas)
+
+        ui.timer(0.01, _carregar_funil, once=True)
+
+    def _montar_funil(m, dados_inf, conhecidas):
+        if not dados_inf["total_ocorrencias"]:
+            ui.label('Nenhuma ocorrência detalhada para este município.').classes('text-xs text-[#71717A]')
+            return
+        ui.label(f"Funil da praça · {_fmt_int(dados_inf['total_ocorrencias'])} ocorrências (histórico completo)").classes(
+            'text-[10px] font-semibold text-[#71717A] uppercase tracking-wider')
+
+        def marca(chave):
+            out = []
+            if chave in conhecidas["blacklist"]:
+                out.append('<span style="font-size:9px;color:#C0625F;border:1px solid #C0625F55;border-radius:4px;padding:0 4px;margin-left:4px">Blacklist</span>')
+            if chave in conhecidas["base_mestra"]:
+                out.append('<span style="font-size:9px;color:#8F86B5;border:1px solid #8F86B555;border-radius:4px;padding:0 4px;margin-left:4px">Base Mestra</span>')
+            return "".join(out)
+
+        with ui.tabs().classes('w-full text-xs text-[#71717A]').props('dense') as abas:
+            a_cpf = ui.tab('CPF')
+            a_tel = ui.tab('TEL')
+            a_placa = ui.tab('PLACA')
+        with ui.tab_panels(abas, value=a_cpf).classes('w-full bg-transparent'):
+            for aba, df, col, pref, extra in [(a_cpf, dados_inf["top_cpfs"], "cpf", "CPF", "titular"),
+                                              (a_tel, dados_inf["top_tels"], "telefone", "TEL", None),
+                                              (a_placa, dados_inf["top_placas"], "placa", "PLACA", None)]:
+                with ui.tab_panel(aba).classes('p-0 gap-1'):
+                    if df.empty:
+                        ui.label('—').classes('text-xs text-[#52525B]')
+                    for _, row in df.head(5).iterrows():
+                        with ui.row().classes('w-full items-center justify-between no-wrap py-0.5'):
+                            rot = f"{row[col]}" + (f" · {str(row[extra])[:18]}" if extra else "")
+                            ui.html(f"<span style='font-size:11px;color:#D4D4D8'>{rot}</span>{marca(f'{pref}_{row[col]}')}").classes('min-w-0 truncate')
+                            ui.label(str(int(row["total"]))).classes('text-xs font-bold text-gray-300 shrink-0')
+
+        df_c = dados_inf["df_completo"]
+        if "bairro" in df_c.columns:
+            bairros = df_c["bairro"].fillna("").astype(str).str.strip()
+            top_b = bairros[bairros != ""].value_counts().head(6)
+            if not top_b.empty:
+                ui.label('Bairros mais frequentes').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider mt-1')
+                for b, n in top_b.items():
+                    with ui.row().classes('w-full justify-between no-wrap'):
+                        ui.label(b).classes('text-[11px] text-gray-300 truncate')
+                        ui.label(str(n)).classes('text-[11px] text-gray-400 shrink-0')
+
+        def _autuar_caso():
+            resumo_funil = {
+                "alvo_buscado": f"Conluio Regional - {m['nome']}/{m['uf']}",
+                "termo_limpo": m["nome"],
+                "total_assistencias": dados_inf["total_ocorrencias"],
+                "qtd_cpfs": len(dados_inf["top_cpfs"]), "qtd_tels": len(dados_inf["top_tels"]),
+                "qtd_placas": len(dados_inf["top_placas"]),
+            }
+            ents_funil = {
+                "cpfs": list(dados_inf["top_cpfs"]["cpf"]) if not dados_inf["top_cpfs"].empty else [],
+                "tels": list(dados_inf["top_tels"]["telefone"]) if not dados_inf["top_tels"].empty else [],
+                "placas": list(dados_inf["top_placas"]["placa"]) if not dados_inf["top_placas"].empty else [],
+            }
+            ctx.abrir_descoberta(resumo_funil, dados_inf["df_completo"], ents_funil)
+
+        ui.button('Autuar Conluio Regional', icon='gavel', on_click=_autuar_caso).classes(
+            'w-full bg-[#FF7300] hover:bg-[#E0670A] text-white text-xs font-semibold h-8 rounded-md mt-2')
+
+    # ------------------------------------------------------------ montagem
+    with ui.column().classes('w-full h-full gap-0 overflow-hidden'):
+        cabecalho()
+        with ui.row().classes('w-full flex-1 min-h-0 gap-0 no-wrap'):
+            with ui.column().classes('w-[280px] shrink-0 h-full p-3 gap-1 overflow-y-auto custom-scroll border-r border-[#2B2B2F] bg-[#141416]'):
+                coluna_esquerda()
+            with ui.element('div').classes('relative flex-1 min-w-0 h-full'):
+                centro()
+            with ui.column().classes('w-[340px] shrink-0 h-full p-3 gap-2 overflow-hidden border-l border-[#2B2B2F] bg-[#141416]'):
+                coluna_direita()

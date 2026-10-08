@@ -82,10 +82,16 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
         chave = dados.get("key")
         valor = dados.get("value") or {}
 
+        # Outros iframes que usam a mesma ponte (ex.: o mapa territorial) registram um receptor.
+        receptor = ctx.receptores_iframe.get(chave)
+        if receptor:
+            receptor(valor)
+            return
+
         contexto = None
-        for ctx in st.contexto_grafo_ativo.values():
-            if ctx.get("chave_grafo") == chave:
-                contexto = ctx
+        for cg in st.contexto_grafo_ativo.values():
+            if cg.get("chave_grafo") == chave:
+                contexto = cg
                 break
         if not contexto:
             return

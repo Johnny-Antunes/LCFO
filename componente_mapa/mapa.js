@@ -34,6 +34,7 @@ const fmtMes = m => (!m || m === 'caso') ? 'Caso' : `${MESES[+m.slice(5, 7) - 1]
 const fmtInt = n => n == null ? '—' : Math.round(n).toLocaleString('pt-BR');
 const fmtPct = n => `${(n * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 const fmtX = n => n == null ? '—' : `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}×`;
+const fmtDesvio = (r, media) => !media ? 'sem histórico' : fmtX(r);
 const semAcento = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase();
 const $ = id => document.getElementById(id);
 
@@ -133,8 +134,9 @@ function faixa(reg, ehUf) {
       if (ehUf) { const f = C.passo(reg.nAlerta, [1, 3, 6]); return { cor: C.SEVERIDADE[f], f }; }
       const f = C.severidade(reg.bits); return { cor: C.SEVERIDADE[f], f };
     }
-    case 'volume': { const f = C.passoAte(reg.v, cortes); return { cor: C.RAMPA_VOLUME[f], f }; }
-    case 'taxa': { const f = C.passoAte(reg.taxa, cortes); return { cor: C.RAMPA_TAXA[f], f }; }
+    // Sem cortes (um único valor, ex.: caso num município só): cor plena, faixa única.
+    case 'volume': { if (!cortes.length) return { cor: C.RAMPA_VOLUME.at(-1), f: 0 }; const f = C.passoAte(reg.v, cortes); return { cor: C.RAMPA_VOLUME[f], f }; }
+    case 'taxa': { if (!cortes.length) return { cor: C.RAMPA_TAXA.at(-1), f: 0 }; const f = C.passoAte(reg.taxa, cortes); return { cor: C.RAMPA_TAXA[f], f }; }
     case 'desvio': {
       if (reg.razao == null || !reg.media) return { cor: C.BASE, f: -2 };
       const f = C.passo(reg.razao, C.LIMITES_DESVIO); return { cor: C.RAMPA_DESVIO[f], f };
@@ -154,8 +156,9 @@ function faixasDaLegenda() {
   else {
     const rampa = S.metrica === 'volume' ? C.RAMPA_VOLUME : C.RAMPA_TAXA;
     const cs = cortes || [];
-    def = [...cs.map(c => `até ${fmt(c)}`), cs.length ? `mais de ${fmt(cs[cs.length - 1])}` : 'com acionamentos']
-      .map((rotulo, i) => [rotulo, rampa[i]]);
+    def = cs.length
+      ? [...cs.map(c => `até ${fmt(c)}`), `mais de ${fmt(cs[cs.length - 1])}`].map((rotulo, i) => [rotulo, rampa[i]])
+      : [['com acionamentos', rampa.at(-1)]];
   }
   const tot = lista.reduce((a, x) => a + x.v, 0) || 1;
   const out = def.map(([rotulo, cor]) => ({ rotulo, cor, n: 0, v: 0 }));
@@ -188,9 +191,16 @@ function animar() {
   cancelAnimationFrame(S.quadro);
   const de = { ...S.camera }, para = { ...S.alvo }, t0 = performance.now();
   const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // Interpola o centro (coordenadas do mapa) e o zoom em escala geométrica: num voo
+  // Brasil -> município (zoom ×100) a interpolação linear de k/x/y "despenca" no fim.
+  const { w, h } = S.tam;
+  const c0 = [(w / 2 - de.x) / de.k, (h / 2 - de.y) / de.k], c1 = [(w / 2 - para.x) / para.k, (h / 2 - para.y) / para.k];
   const tick = agora => {
-    const t = reduzido ? 1 : Math.min(1, (agora - t0) / CAMERA_MS), e = 1 - (1 - t) ** 4;
-    S.camera = { k: de.k + (para.k - de.k) * e, x: de.x + (para.x - de.x) * e, y: de.y + (para.y - de.y) * e };
+    // max(0, ...): o 1º quadro pode chegar com carimbo de tempo anterior a t0; t < 0
+    // fazia a curva "voltar" e o zoom ficar negativo (arc() com raio negativo).
+    const t = reduzido ? 1 : Math.max(0, Math.min(1, (agora - t0) / CAMERA_MS)), e = 1 - (1 - t) ** 4;
+    const k = de.k * (para.k / de.k) ** e, cx = c0[0] + (c1[0] - c0[0]) * e, cy = c0[1] + (c1[1] - c0[1]) * e;
+    S.camera = t >= 1 ? { ...para } : { k, x: w / 2 - cx * k, y: h / 2 - cy * k };
     desenhar(); posicionarRotulos();
     if (t < 1) S.quadro = requestAnimationFrame(tick);
   };
@@ -462,7 +472,7 @@ function mostrarDica() {
     const alertas = r && r.bits ? S.payload.alertas.filter(a => r.bits & a.bit).map(a => `<li>${a.rotulo}</li>`).join('') : '';
     html = `<strong>${hv.mun.nome} / ${hv.mun.uf}</strong><small>IBGE ${hv.mun.id} · ${fmtInt(hv.mun.populacao)} hab.</small>`
       + `<span>${caso ? 'Acionamentos do caso' : 'Acionamentos no mês'}: <b>${fmtInt(r?.v || 0)}</b></span>`
-      + (!caso && r?.media ? `<span>Média histórica: ${fmtInt(r.media)} · desvio ${fmtX(r.razao)}</span>` : '')
+      + (!caso && r?.media ? `<span>Média histórica: ${fmtInt(r.media)} · desvio ${fmtDesvio(r.razao, r.media)}</span>` : '')
       + (S.metrica === 'taxa' && r ? `<span>Taxa: ${r.taxa.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} /10 mil hab.</span>` : '')
       + (alertas ? `<ul>${alertas}</ul>` : '');
   } else {

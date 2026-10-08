@@ -88,7 +88,7 @@ export function criarGeografia(topologia) {
 export function cameraPara(geo, { uf, municipio, caixa }, largura, altura) {
   let box = caixa || municipio?.box || (uf ? geo.ufs[uf].box : geo.box);
   // Município: deixa ~3× o seu tamanho de contexto em volta (vizinhos visíveis).
-  const margem = municipio ? 1.1 : uf || caixa ? .08 : .03;
+  const margem = municipio ? 1.1 : caixa ? .6 : uf ? .08 : .03;   // caixa do caso: com vizinhos em volta
   const bx = Math.max(box[2] - box[0], 1), by = Math.max(box[3] - box[1], 1);
   box = [box[0] - bx * margem, box[1] - by * margem, box[2] + bx * margem, box[3] + by * margem];
   const w = box[2] - box[0], h = box[3] - box[1];
