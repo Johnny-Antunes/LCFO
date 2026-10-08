@@ -7,11 +7,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict
 
-from nicegui import ui
+from nicegui import run, ui
 
 from lcfo_ui.config import CLASSE_MENU_PADRAO
 from lcfo_ui.servicos import (
-    CAMINHO_REDE_OFICIAL, PASTA_LOCAL_BLACKLIST, CAMINHO_REDE_CRIACAO, PASTA_LOCAL_CRIACAO, carregar_arquivos_para_sqlite, carregar_criacoes_diarias_para_sqlite, reparar_mojibake_historico, criar_sketch, listar_sketches_do_caso, remover_sketch, vincular_cluster_como_sketch,
+    CAMINHO_REDE_OFICIAL, PASTA_LOCAL_BLACKLIST, CAMINHO_REDE_CRIACAO, PASTA_LOCAL_CRIACAO, carregar_arquivos_para_sqlite, carregar_criacoes_diarias_para_sqlite, reparar_mojibake_historico, corrigir_datas_pela_origem, criar_sketch, listar_sketches_do_caso, remover_sketch, vincular_cluster_como_sketch,
 )
 from lcfo_ui.dados import DADOS
 
@@ -100,6 +100,77 @@ def criar_dialogos_globais(ctx: "Pagina") -> None:
         with ui.expansion('Manutenção & Integridade', icon='build').classes('w-full bg-[#141416] border border-[#2B2B2F] rounded-lg'):
             ui.label('Corrige codificação corrompida (mojibake) em todo o acervo.').classes('text-xs text-gray-400 mb-2')
             ui.button('Reparar Codificação Mojibake', on_click=executar_reparo_mojibake).classes('w-full bg-[#222225] hover:bg-[#2B2B2F] text-gray-200 text-xs')
+
+            ui.separator().classes('bg-[#2B2B2F] my-3')
+            ui.label('Corrigir datas com dia e mês trocados').classes('text-xs font-semibold text-gray-200')
+            ui.label(
+                'Ingestões anteriores à correção gravaram datas como "2026-09-01" (ou datas do Excel) '
+                'com dia e mês trocados quando o dia era até 12. Esta rotina relê as planilhas das '
+                'pastas acima e atualiza só a coluna de data — nenhuma linha é apagada. Linhas '
+                'promovidas/anexadas a casos são corrigidas a partir das Criações.'
+            ).classes('text-[11px] text-gray-400 mb-2 leading-snug')
+            box_datas = ui.column().classes('w-full gap-1 mb-2')
+            estado_datas: Dict[str, Any] = {"simulado": False, "progresso": ""}
+
+            def _resumo_datas(rel: Dict[str, Any]) -> None:
+                box_datas.clear()
+                with box_datas:
+                    for chave, titulo in [("assistencias", "Blacklist"), ("criacoes_diarias", "Criações Diárias"),
+                                          ("promovidas_e_anexadas", "Promovidas/anexadas a casos")]:
+                        r = rel.get(chave, {})
+                        txt = (f"{titulo}: {r.get('corrigir', 0):,} a corrigir · {r.get('ja_corretas', 0):,} já corretas · "
+                               f"{r.get('sem_correspondencia', 0):,} sem correspondência · {r.get('ambiguas', 0):,} ambíguas")
+                        ui.label(txt).classes('text-[11px] text-gray-300')
+                        if r.get("arquivos_ausentes"):
+                            ui.label(f"   {len(r['arquivos_ausentes'])} planilha(s) de origem não encontrada(s) na pasta — "
+                                     "essas linhas ficam como estão.").classes('text-[11px] text-yellow-500')
+                    if rel.get("backup"):
+                        ui.label(f"Backup gravado em: {rel['backup']}").classes('text-[11px] text-green-400 break-all')
+
+            lbl_prog_datas = ui.label('').classes('text-[11px] text-[#71717A]')
+            timer_prog = ui.timer(0.5, lambda: lbl_prog_datas.set_text(estado_datas["progresso"]), active=False)
+
+            def _progresso(tabela, i, n, nome):
+                estado_datas["progresso"] = f"Lendo {tabela}: {i}/{n} — {nome}"
+
+            async def _rodar_correcao(aplicar: bool):
+                timer_prog.activate()
+                try:
+                    rel = await run.io_bound(corrigir_datas_pela_origem, caminho_bl.value, caminho_cr.value,
+                                             aplicar=aplicar, progress_callback=_progresso)
+                except Exception as e:
+                    ui.notify(f"Falha na correção de datas: {e}", type="negative")
+                    return
+                finally:
+                    timer_prog.deactivate()
+                    estado_datas["progresso"] = ""
+                    lbl_prog_datas.set_text("")
+                _resumo_datas(rel)
+                if aplicar:
+                    DADOS.recarregar()
+                    ui.notify("Datas corrigidas." if rel["aplicado"] else "Nada a corrigir.", type="positive")
+                    ctx.workspace.refresh()
+                else:
+                    estado_datas["simulado"] = True
+                    btn_aplicar_datas.enable()
+
+            with ui.dialog() as dlg_conf_datas, ui.card().classes(f'{CLASSE_MENU_PADRAO} w-[440px] p-4'):
+                ui.label('Aplicar a correção de datas?').classes('text-sm text-gray-200 mb-1')
+                ui.label('Um backup completo do banco é gravado antes, na pasta backups/. As datas das linhas '
+                         'listadas na simulação serão substituídas.').classes('text-xs text-[#71717A] mb-3')
+                with ui.row().classes('w-full gap-2 justify-end'):
+                    ui.button('Cancelar', on_click=dlg_conf_datas.close).props('flat').classes('text-xs text-gray-400')
+
+                    async def _confirmar_datas():
+                        dlg_conf_datas.close()
+                        await _rodar_correcao(True)
+
+                    ui.button('Aplicar', on_click=_confirmar_datas).classes('bg-[#FF7300] text-white text-xs h-8 rounded-md px-3')
+
+            with ui.row().classes('w-full gap-2'):
+                ui.button('1. Simular', on_click=lambda: _rodar_correcao(False)).classes('flex-1 bg-[#222225] hover:bg-[#2B2B2F] text-gray-200 text-xs')
+                btn_aplicar_datas = ui.button('2. Aplicar correção', on_click=dlg_conf_datas.open).classes('flex-1 bg-[#FF7300] text-white text-xs')
+                btn_aplicar_datas.disable()
 
     ctx.dlg_palette = dlg_palette
     ctx.dlg_ingestao = dlg_ingestao

@@ -20,3 +20,6 @@ componente_grafo/_payloads/
 
 # Saída gerada pelo gerar_rede.py (pode conter dados reais)
 grafo_relacionamento_forense.html
+
+# Backups automáticos do banco (correção de datas)
+backups/

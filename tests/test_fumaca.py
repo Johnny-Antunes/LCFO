@@ -151,3 +151,14 @@ async def test_centro_comando_funil_e_autuacao(user: User, monkeypatch: pytest.M
     await user.should_see("Top Titulares (CPF):", retries=100)
     await _clicar(user, list(user.find("Autuar Caso a partir Desta Anomalia Territorial").elements))
     await user.should_see("Promover a Novo Caso", retries=100)  # mesa da descoberta aberta
+
+
+async def test_simular_correcao_de_datas_pela_tela(user: User) -> None:
+    """Só a simulação (não grava nada): o relatório aparece e o botão de aplicar é liberado."""
+    await user.open("/")
+    await _clicar(user, _botoes_com_icone(user, "storage"))
+    await _clicar(user, list(user.find("Manutenção & Integridade").elements))
+    await _clicar(user, list(user.find("1. Simular").elements))
+    await user.should_see("Promovidas/anexadas a casos", retries=300)
+    aplicar = next(iter(user.find("2. Aplicar correção").elements))
+    assert aplicar.enabled

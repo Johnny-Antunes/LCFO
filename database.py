@@ -1784,3 +1784,131 @@ def obter_radar_expansoes(cluster_info):
     nos_serializados = tuple(tuple(sorted(c["nodes"])) for c in top_100)
     versao_atual = obter_versao_criacoes()
     return obter_radar_expansoes_cached(ids_tupla, nos_serializados, versao_atual)
+
+# =====================================================
+# CORREÇÃO DE DATAS PELA ORIGEM (dia/mês trocados)
+# =====================================================
+# Até a correção de utils.tratar_data_flexivel, datas com ano na frente
+# ("2026-09-01", ou "2026-09-01 08:30:00" vindo do Excel) eram gravadas com
+# dia e mês trocados quando o dia era <= 12. Esta rotina relê as planilhas de
+# origem e atualiza SOMENTE a coluna `data` das linhas existentes — nada é
+# apagado nem reinserido (uma releitura forçada apagaria as linhas
+# PROMOVIDO_CRIACAO / ANEXADO_* que sustentam casos autuados).
+
+ROTULOS_DERIVADOS_DE_CRIACOES = ("PROMOVIDO_CRIACAO", "ANEXADO_")
+
+
+def _datas_corretas_por_chave(arq: Path) -> Dict[tuple, Any]:
+    """{(id_assistencia, cpf, telefone, placa): data} recalculada com a regra atual; None se ambígua."""
+    df = ler_arquivo_seguro(arq)
+    if df.empty:
+        return {}
+    c_id = mapear_coluna(df, ["nro_assistencia", "numero_da_assistencia", "numero_assistencia", "assistencia"])
+    c_tel = mapear_coluna(df, ["telefone_titular", "telefone_do_titular", "telefone", "celular", "contato"])
+    c_cpf = mapear_coluna(df, ["cpf_cnpj_usuario", "cpf_cnpj", "cpf", "cnpj", "documento"], excluir_se_conter=["prestador", "cliente"])
+    c_placa = mapear_coluna(df, ["placa", "veiculo"])
+    c_data = mapear_coluna(df, ["data_do_expediente", "data_inclusao_da_assistencia", "data_do_servico", "data_abertura", "data"])
+    if not c_id or not c_data:
+        return {}
+    n = len(df)
+    ids = df[c_id].astype(str).str.strip()
+    cpfs = df[c_cpf].map(limpar_cpf_cnpj) if c_cpf else pd.Series([""] * n)
+    tels = df[c_tel].map(limpar_tel) if c_tel else pd.Series([""] * n)
+    placas = df[c_placa].map(limpar_placa) if c_placa else pd.Series([""] * n)
+    datas = df[c_data].map(lambda v: tratar_data_flexivel(v, arq.name))
+    mapa: Dict[tuple, Any] = {}
+    for chave, data in zip(zip(ids, cpfs, tels, placas), datas):
+        if chave in mapa and mapa[chave] != data:
+            mapa[chave] = None          # mesma chave com datas diferentes: não arriscar
+        else:
+            mapa.setdefault(chave, data)
+    return mapa
+
+
+def corrigir_datas_pela_origem(pasta_blacklist: str, pasta_criacoes: str, aplicar: bool = False,
+                               progress_callback=None) -> Dict[str, Any]:
+    """
+    Simula (aplicar=False) ou aplica a correção. Devolve um relatório por tabela:
+    linhas a corrigir, já corretas, sem correspondência, ambíguas e arquivos
+    de origem não encontrados. Ao aplicar, grava antes um backup completo do
+    banco em backups/ e invalida os caches derivados de datas.
+    """
+    pastas = {"assistencias": Path(str(pasta_blacklist).strip()), "criacoes_diarias": Path(str(pasta_criacoes).strip())}
+    relatorio: Dict[str, Any] = {"aplicado": False, "backup": None}
+    atualizacoes: Dict[str, list] = {"assistencias": [], "criacoes_diarias": []}
+    datas_criacoes: Dict[tuple, Any] = {}
+
+    conn = get_db_connection()
+    try:
+        for tabela, pasta in pastas.items():
+            rel = {"corrigir": 0, "ja_corretas": 0, "sem_correspondencia": 0, "ambiguas": 0,
+                   "arquivos_lidos": 0, "arquivos_ausentes": []}
+            arquivos_banco = [r[0] for r in conn.execute(f"SELECT DISTINCT arquivo FROM {tabela}")]
+            disponiveis = {a.name: a for a in (list(pasta.glob("*.xlsx")) + list(pasta.glob("*.csv")))} if pasta.exists() else {}
+            de_arquivo = [a for a in arquivos_banco if a and not a.startswith(ROTULOS_DERIVADOS_DE_CRIACOES)]
+            for i, nome in enumerate(de_arquivo):
+                if progress_callback:
+                    progress_callback(tabela, i + 1, len(de_arquivo), nome)
+                if nome not in disponiveis:
+                    rel["arquivos_ausentes"].append(nome)
+                    continue
+                mapa = _datas_corretas_por_chave(disponiveis[nome])
+                rel["arquivos_lidos"] += 1
+                if tabela == "criacoes_diarias":
+                    for k, v in mapa.items():
+                        if k in datas_criacoes and datas_criacoes[k] != v:
+                            datas_criacoes[k] = None
+                        else:
+                            datas_criacoes.setdefault(k, v)
+                for r in conn.execute(f"SELECT id, id_assistencia, cpf, telefone, placa, data FROM {tabela} WHERE arquivo = ?", (nome,)):
+                    chave = (r["id_assistencia"] or "", r["cpf"] or "", r["telefone"] or "", r["placa"] or "")
+                    if chave not in mapa:
+                        rel["sem_correspondencia"] += 1
+                    elif mapa[chave] is None:
+                        rel["ambiguas"] += 1
+                    elif mapa[chave] == r["data"]:
+                        rel["ja_corretas"] += 1
+                    else:
+                        rel["corrigir"] += 1
+                        atualizacoes[tabela].append((mapa[chave], r["id"]))
+            relatorio[tabela] = rel
+
+        # Linhas promovidas/anexadas a casos: copiadas das Criações -> data corrigida de lá.
+        rel_p = {"corrigir": 0, "ja_corretas": 0, "sem_correspondencia": 0, "ambiguas": 0}
+        for r in conn.execute(
+            "SELECT id, id_assistencia, cpf, telefone, placa, data FROM assistencias "
+            "WHERE arquivo = 'PROMOVIDO_CRIACAO' OR arquivo LIKE 'ANEXADO_%'"
+        ):
+            chave = (r["id_assistencia"] or "", r["cpf"] or "", r["telefone"] or "", r["placa"] or "")
+            nova = datas_criacoes.get(chave, "__ausente__")
+            if nova == "__ausente__":
+                rel_p["sem_correspondencia"] += 1
+            elif nova is None:
+                rel_p["ambiguas"] += 1
+            elif nova == r["data"]:
+                rel_p["ja_corretas"] += 1
+            else:
+                rel_p["corrigir"] += 1
+                atualizacoes["assistencias"].append((nova, r["id"]))
+        relatorio["promovidas_e_anexadas"] = rel_p
+
+        if aplicar and any(atualizacoes.values()):
+            pasta_bkp = Path(DB_PATH).parent / "backups"
+            pasta_bkp.mkdir(exist_ok=True)
+            destino = pasta_bkp / f"banco_fraudes_antes_correcao_datas_{datetime.now():%Y%m%d_%H%M%S}.db"
+            bkp = sqlite3.connect(destino)
+            try:
+                conn.backup(bkp)
+            finally:
+                bkp.close()
+            relatorio["backup"] = str(destino)
+
+            cur = conn.cursor()
+            for tabela, lote in atualizacoes.items():
+                cur.executemany(f"UPDATE {tabela} SET data = ? WHERE id = ?", lote)
+            invalidar_agregados_criacoes(cur)
+            conn.commit()
+            relatorio["aplicado"] = True
+        return relatorio
+    finally:
+        conn.close()

@@ -28,6 +28,7 @@ from database import (
     criar_sketch, listar_sketches_do_caso, carregar_sketch,
     remover_sketch, salvar_nos_extras_sketch, carregar_nos_extras_sketch,
     vincular_cluster_como_sketch, registrar_parecer, atualizar_parecer_historico,
+    corrigir_datas_pela_origem,
 )
 from graph_engine import (
     carregar_redes, processar_subgrafo_caso, processar_grafo_dataframe,
@@ -94,6 +95,7 @@ __all__ = [
     "vincular_cluster_como_sketch",
     "registrar_parecer",
     "atualizar_parecer_historico",
+    "corrigir_datas_pela_origem",
     "carregar_redes",
     "processar_subgrafo_caso",
     "processar_grafo_dataframe",
@@ -119,6 +121,7 @@ from datetime import date as _date
 import pandas as _pd
 
 from database import obter_versao_cidades_risco as _versao_cidades
+from database import obter_versao_criacoes as _versao_criacoes  # inclui a geração (correção de datas)
 from graph_engine import obter_versao_assistencias as _versao_assistencias
 
 _CACHE_SCORE: "_OrderedDict" = _OrderedDict()
@@ -151,7 +154,7 @@ def calcular_score_caso_em_cache(cluster_obj, df_dados, subgrafo=None, betweenne
         cluster_obj["id"] if cluster_obj else None,
         tuple(cluster_obj["nodes"]) if cluster_obj else None,
         _hash_df(df_dados), betweenness_precalculado,
-        _versao_assistencias(), _versao_cidades(), _date.today().isoformat(),
+        _versao_assistencias(), _versao_cidades(), _versao_criacoes(), _date.today().isoformat(),
     )
     return _memo(_CACHE_SCORE, chave, lambda: calcular_score_caso(
         cluster_obj, df_dados, subgrafo, betweenness_precalculado=betweenness_precalculado))
