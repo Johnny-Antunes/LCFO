@@ -234,6 +234,15 @@ def tratar_data_flexivel(val, nome_arquivo):
         return extrair_data_arquivo(nome_arquivo)
     if re.match(r"^00\d{2}", v):
         v = "20" + v[2:]
+    # Ano na frente (ISO, ou datas do Excel lidas como texto: "2026-09-01 08:30:00")
+    # é sempre ano-mês-dia. Com dayfirst=True o pandas trocava dia e mês quando
+    # o dia era <= 12 ("2026-09-01" virava 9 de janeiro).
+    m_iso = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|[ T])", v)
+    if m_iso:
+        dt = pd.to_datetime("-".join(m_iso.groups()), errors="coerce", format="%Y-%m-%d")
+        if pd.notna(dt):
+            return dt.strftime("%Y-%m-%d")
+        return extrair_data_arquivo(nome_arquivo)
     try:
         dt = pd.to_datetime(v, errors="coerce", dayfirst=True)
         if pd.notna(dt):
