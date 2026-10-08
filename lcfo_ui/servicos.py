@@ -103,3 +103,65 @@ __all__ = [
     "extrair_top_infratores_municipio",
     "formatar_mencoes_forenses",
 ]
+
+
+# ---------------------------------------------------------------------------
+# Cache do score do caso (0,3s por redesenho da mesa em células grandes).
+# A chave cobre tudo de que o cálculo depende: conteúdo do df (hash), nós da
+# célula, betweenness, versões de assistencias / watchlist e o dia (o score
+# usa recência relativa a hoje).
+# ---------------------------------------------------------------------------
+import copy as _copy
+import threading as _threading
+from collections import OrderedDict as _OrderedDict
+from datetime import date as _date
+
+import pandas as _pd
+
+from database import obter_versao_cidades_risco as _versao_cidades
+from graph_engine import obter_versao_assistencias as _versao_assistencias
+
+_CACHE_SCORE: "_OrderedDict" = _OrderedDict()
+_CACHE_GRAFO_DF: "_OrderedDict" = _OrderedDict()
+_LOCK_CACHES = _threading.Lock()
+_MAX_CACHE = 32
+
+
+def _hash_df(df) -> tuple:
+    if df is None or df.empty:
+        return (0, 0)
+    return (len(df), tuple(df.columns), int(_pd.util.hash_pandas_object(df, index=False).sum()))
+
+
+def _memo(cache, chave, calcular):
+    with _LOCK_CACHES:
+        if chave in cache:
+            cache.move_to_end(chave)
+            return _copy.deepcopy(cache[chave])
+    valor = calcular()
+    with _LOCK_CACHES:
+        cache[chave] = valor
+        while len(cache) > _MAX_CACHE:
+            cache.popitem(last=False)
+    return _copy.deepcopy(valor)
+
+
+def calcular_score_caso_em_cache(cluster_obj, df_dados, subgrafo=None, betweenness_precalculado=None):
+    chave = (
+        cluster_obj["id"] if cluster_obj else None,
+        tuple(cluster_obj["nodes"]) if cluster_obj else None,
+        _hash_df(df_dados), betweenness_precalculado,
+        _versao_assistencias(), _versao_cidades(), _date.today().isoformat(),
+    )
+    return _memo(_CACHE_SCORE, chave, lambda: calcular_score_caso(
+        cluster_obj, df_dados, subgrafo, betweenness_precalculado=betweenness_precalculado))
+
+
+def processar_grafo_dataframe_em_cache(df, alvo_principal="", font_slider=11, espacamento=280):
+    """Grafo de uma descoberta (df avulso) — mesmo resultado, sem recalcular a cada redesenho."""
+    chave = (_hash_df(df), alvo_principal, font_slider, espacamento)
+    return _memo(_CACHE_GRAFO_DF, chave, lambda: processar_grafo_dataframe(
+        df, alvo_principal=alvo_principal, font_slider=font_slider, espacamento=espacamento))
+
+
+__all__ += ["calcular_score_caso_em_cache", "processar_grafo_dataframe_em_cache"]

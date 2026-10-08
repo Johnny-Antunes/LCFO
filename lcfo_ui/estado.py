@@ -41,3 +41,5 @@ class SessionState:
         self.modo_visualizacao_casos = "Grade"
         self.termo_busca_dash = ""
         self.municipio_foco_funil: Optional[str] = None
+        # Sketches/descobertas cuja mesa já foi preparada nesta sessão (caches quentes).
+        self.mesas_aquecidas: Set[Any] = set()

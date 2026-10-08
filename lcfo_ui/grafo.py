@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional
 from nicegui import app, ui
 
 from lcfo_ui.config import FONT_PADRAO, ESPACAMENTO_PADRAO
-from lcfo_ui.servicos import carregar_posicoes_layout_caso, processar_subgrafo_caso, processar_grafo_dataframe
+from lcfo_ui.servicos import carregar_posicoes_layout_caso, processar_subgrafo_caso, processar_grafo_dataframe_em_cache
 from lcfo_ui.dados import DADOS
 
 from lcfo_ui.estado import SessionState
@@ -164,7 +164,7 @@ def montar_payload_grafo(st: SessionState, identificador_caso, tem_cluster, clus
                         n["x"] = pos_banco[n["id"]]["x"]
                         n["y"] = pos_banco[n["id"]]["y"]
     else:
-        vis_nodes, vis_edges, hub_id = processar_grafo_dataframe(
+        vis_nodes, vis_edges, hub_id = processar_grafo_dataframe_em_cache(
             df_dados, alvo_principal=(resumo_descoberta or {}).get("termo_limpo", ""),
             font_slider=FONT_PADRAO, espacamento=ESPACAMENTO_PADRAO
         )

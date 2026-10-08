@@ -7,11 +7,11 @@ from __future__ import annotations
 from typing import Dict
 
 import pandas as pd
-from nicegui import ui
+from nicegui import run, ui
 
 from lcfo_ui.config import OPCOES_TOOLBAR, ICONE_TOOLBAR, CLASSE_MENU_PADRAO
 from lcfo_ui.servicos import (
-    consultar_detalhes_caso, carregar_dados_caso, promover_descoberta_para_caso, vincular_caso_e_entidades, anexar_descoberta_a_caso_existente, criar_sketch, listar_sketches_do_caso, carregar_sketch, calcular_score_caso,
+    consultar_detalhes_caso, carregar_dados_caso, promover_descoberta_para_caso, vincular_caso_e_entidades, anexar_descoberta_a_caso_existente, criar_sketch, listar_sketches_do_caso, carregar_sketch, calcular_score_caso_em_cache,
 )
 from lcfo_ui.dados import DADOS
 from lcfo_ui.grafo import montar_payload_grafo
@@ -24,20 +24,21 @@ from lcfo_ui.telas.contexto_mesa import ContextoMesa
 from lcfo_ui.telas.paineis import renderizar_painel
 
 
-def render(ctx: "Pagina") -> None:
-    st = ctx.st
+def _preparar_dados(st) -> "Dict | str":
+    """
+    Toda a parte pesada da mesa (consulta do caso, grafo, score), sem criar
+    elementos de UI — pode rodar em thread (run.io_bound). Devolve um dict
+    com os dados ou uma mensagem de erro (str).
+    """
     dossie_persistido = st.sketch_ativo_id is not None
     identificador_caso = st.sketch_ativo_id or "DESCOBERTA"
-
-    st.contexto_grafo_ativo = {}
 
     cluster_obj = None
     sketch_ativo = None
     if dossie_persistido:
         sketch_ativo = carregar_sketch(st.sketch_ativo_id)
         if not sketch_ativo:
-            ui.label('Sketch não encontrado. Volte ao Dashboard.').classes('text-red-400 p-8')
-            return
+            return 'Sketch não encontrado. Volte ao Dashboard.'
         cluster_obj = next((c for c in DADOS.cluster_info if c["id"] == sketch_ativo.get("cluster_origem_id")), None)
         dados_caso = carregar_dados_caso(sketch_ativo["id_caso"])
         nome_dossie = dados_caso["nome_personalizado"] or f"Dossiê {sketch_ativo['id_caso']}"
@@ -60,8 +61,7 @@ def render(ctx: "Pagina") -> None:
         resumo_descoberta = None
     else:
         if not st.dados_descoberta:
-            ui.label('Nenhuma descoberta ativa.').classes('text-gray-400 p-8')
-            return
+            return 'Nenhuma descoberta ativa.'
         d = st.dados_descoberta
         df_dados = d["df"]
         resumo_descoberta = d["resumo"]
@@ -82,15 +82,93 @@ def render(ctx: "Pagina") -> None:
     if cluster_obj:
         max_bet = max((n.get("betweenness", 0.0) for n in vis_nodes), default=0.0)
         subG = DADOS.G.subgraph(cluster_obj["nodes"])
-        score, nivel, cor, fatores, _ = calcular_score_caso(cluster_obj, df_dados, subG, betweenness_precalculado=max_bet)
+        score, nivel, cor, fatores, _ = calcular_score_caso_em_cache(cluster_obj, df_dados, subG, betweenness_precalculado=max_bet)
     else:
-        score, nivel, cor, fatores, _ = calcular_score_caso(None, df_dados, None)
+        score, nivel, cor, fatores, _ = calcular_score_caso_em_cache(None, df_dados, None)
 
     periodo = "Sem datas disponíveis"
     if not df_dados.empty and "data" in df_dados.columns:
         dts = pd.to_datetime(df_dados["data"], errors="coerce").dropna()
         if not dts.empty:
             periodo = f"{dts.min().strftime('%d/%m/%Y')} → {dts.max().strftime('%d/%m/%Y')}"
+
+    return {
+        "dossie_persistido": dossie_persistido,
+        "identificador_caso": identificador_caso,
+        "sketch_ativo": sketch_ativo,
+        "cluster_obj": cluster_obj,
+        "dados_caso": dados_caso,
+        "nome_exib": nome_exib,
+        "df_dados": df_dados,
+        "resumo_descoberta": resumo_descoberta,
+        "cpfs": cpfs,
+        "tels": tels,
+        "placas": placas,
+        "layout_ativo": layout_ativo,
+        "chave_layout": chave_layout,
+        "payload": payload,
+        "vis_nodes": vis_nodes,
+        "vis_edges": vis_edges,
+        "hub_id": hub_id,
+        "score": score,
+        "nivel": nivel,
+        "cor": cor,
+        "fatores": fatores,
+        "periodo": periodo,
+    }
+
+
+def render(ctx: "Pagina") -> None:
+    st = ctx.st
+    # Primeira abertura de cada sketch/descoberta: prepara os dados numa thread
+    # (grafo pesado + score levavam segundos e congelavam o app) e redesenha.
+    # Depois disso os caches estão quentes e o redesenho é síncrono e rápido.
+    chave_mesa = st.sketch_ativo_id or ("DESCOBERTA", id(st.dados_descoberta))
+    if chave_mesa not in st.mesas_aquecidas:
+        area = ui.column().classes('w-full h-full items-center justify-center')
+        with area:
+            with ui.row().classes('items-center gap-3'):
+                ui.spinner(size='lg', color='orange')
+                ui.label('Montando a mesa (grafo, score e ocorrências)...').classes('text-xs text-[#71717A]')
+
+        async def _aquecer():
+            try:
+                await run.io_bound(_preparar_dados, st)
+            finally:
+                st.mesas_aquecidas.add(chave_mesa)
+            if not area.is_deleted:
+                ctx.workspace.refresh()
+
+        ui.timer(0.01, _aquecer, once=True)
+        return
+
+    st.contexto_grafo_ativo = {}
+    dados = _preparar_dados(st)
+    if isinstance(dados, str):
+        ui.label(dados).classes('text-red-400 p-8' if 'Sketch' in dados else 'text-gray-400 p-8')
+        return
+    dossie_persistido = dados["dossie_persistido"]
+    identificador_caso = dados["identificador_caso"]
+    sketch_ativo = dados["sketch_ativo"]
+    cluster_obj = dados["cluster_obj"]
+    dados_caso = dados["dados_caso"]
+    nome_exib = dados["nome_exib"]
+    df_dados = dados["df_dados"]
+    resumo_descoberta = dados["resumo_descoberta"]
+    cpfs = dados["cpfs"]
+    tels = dados["tels"]
+    placas = dados["placas"]
+    layout_ativo = dados["layout_ativo"]
+    chave_layout = dados["chave_layout"]
+    payload = dados["payload"]
+    vis_nodes = dados["vis_nodes"]
+    vis_edges = dados["vis_edges"]
+    hub_id = dados["hub_id"]
+    score = dados["score"]
+    nivel = dados["nivel"]
+    cor = dados["cor"]
+    fatores = dados["fatores"]
+    periodo = dados["periodo"]
 
     @ui.refreshable
     def painel_notas():

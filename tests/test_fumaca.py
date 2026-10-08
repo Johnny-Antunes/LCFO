@@ -56,6 +56,9 @@ async def _abrir_primeira_mesa(user: User) -> None:
     # Primeiro sketch -> mesa
     await _clicar(user, _elementos_clicaveis_com_classe(user, ui.element, "cursor-pointer")[:1])
     await user.should_see("Toggle notes (Ctrl+L)")
+    # 1ª abertura prepara os dados numa thread (spinner) e depois redesenha
+    await user.should_not_see("Montando a mesa", retries=300)
+    await user.should_see("FRAUD SCORE", retries=50)
 
 
 async def test_dashboard(user: User) -> None:
@@ -83,7 +86,8 @@ async def test_overview_e_todos_os_paineis_da_mesa(user: User, monkeypatch: pyte
 
     await _abrir_primeira_mesa(user)
     for painel, icone in ICONE_TOOLBAR.items():
-        await _clicar(user, _botoes_com_icone(user, icone)[-1:])
+        # só os botões da toolbar da mesa (o rail também tem ícone "hub")
+        await _clicar(user, [b for b in _botoes_com_icone(user, icone) if "lcfo-dock-btn" in b.classes])
     assert set(renderizados) == set(PAINEIS), f"painéis não renderizados: {set(PAINEIS) - set(renderizados)}"
     # Cockpit (tela dividida) e painel de notas
     await _clicar(user, _botoes_com_icone(user, "vertical_split"))
