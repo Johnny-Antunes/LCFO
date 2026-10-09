@@ -183,9 +183,7 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                 on_change=_on_toggle_selecionar_todos
                             ).props('dense').classes('shrink-0 scale-90')
 
-                            ui.badge(f"{len(todos_ids)} nodes").classes(
-                                'bg-[#222225] border border-[#2B2B2F] text-[10px] text-gray-300 font-medium px-2 py-0.5 rounded shrink-0'
-                            )
+                            # (a contagem 'N de M entidades' fica na linha abaixo da busca)
 
                             ipt_busca_ent = ui.input(placeholder='Nome, CPF, telefone, placa...').props('dense outlined clearable').classes(
                                 'flex-1 bg-[#141416] text-xs h-7 min-h-0 [&_.q-field__control]:h-7 [&_.q-field__control]:min-h-0 [&_.q-field__marginal]:h-7'
