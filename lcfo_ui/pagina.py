@@ -8,6 +8,7 @@ from __future__ import annotations
 from nicegui import ui
 
 from lcfo_ui.analises import criar_painel_analises
+from lcfo_ui.busca_global import criar_busca_global
 from lcfo_ui.contexto import Pagina
 from lcfo_ui.dialogos import criar_dialogos_globais, criar_dialogos_sketch
 from lcfo_ui.js_globais import (
@@ -33,6 +34,7 @@ def main():
     instalar_receptor_grafo(ctx)
     criar_navegacao(ctx)
     criar_dialogos_globais(ctx)
+    criar_busca_global(ctx)
 
     # -------------------------------------------------------------------
     # ATALHOS DE TECLADO

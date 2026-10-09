@@ -78,7 +78,7 @@ def criar_navbar(ctx: "Pagina") -> None:
             navbar_breadcrumbs()
 
         with ui.row().classes('items-center justify-center flex-1 h-full no-wrap'):
-            ui.button('Search LCFO... (Ctrl+J)', icon='search', color=None, on_click=ctx.dlg_palette.open).props('dense flat no-caps').classes(
+            ui.button('Buscar no LCFO... (Ctrl+J)', icon='search', color=None, on_click=ctx.dlg_palette.open).props('dense flat no-caps').classes(
                 'top-search-btn'
             )
 

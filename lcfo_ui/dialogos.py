@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 
 
 def criar_dialogos_globais(ctx: "Pagina") -> None:
-    """Command palette (Ctrl+J) e gestão de bases & ingestão."""
+    """Gestão de bases & ingestão (a busca global Ctrl+J fica em busca_global.py)."""
 
     # -------------------------------------------------------------------
     # AÇÕES DE INGESTÃO
@@ -50,37 +50,6 @@ def criar_dialogos_globais(ctx: "Pagina") -> None:
         ui.notify(f"{sum(res.values())} registros corrigidos.")
         ctx.dlg_ingestao.close()
         ctx.workspace.refresh()
-
-    # -------------------------------------------------------------------
-    # DIALOG: COMMAND PALETTE (Ctrl+J)
-    # -------------------------------------------------------------------
-    with ui.dialog() as dlg_palette, ui.card().classes('w-[520px] bg-[#18181A] border border-[#2B2B2F] p-0 rounded-xl shadow-2xl overflow-hidden'):
-        with ui.row().classes('h-11 border-b border-[#2B2B2F] px-3 items-center gap-2 w-full'):
-            ui.icon('search', size='15px').classes('text-[#71717A]')
-            ipt_pal = ui.input(placeholder='Type a command or search investigations...').props('dense borderless autofocus').classes('flex-1 text-white text-xs bg-transparent')
-
-        box_pal_res = ui.column().classes('w-full gap-0.5 p-1.5 max-h-72 overflow-y-auto custom-scroll')
-
-        def filtrar_palette(termo_bruto: str):
-            termo = (termo_bruto or "").strip().upper()
-            box_pal_res.clear()
-            if not termo:
-                return
-            with box_pal_res:
-                encontrados = 0
-                ui.label('INVESTIGAÇÕES').classes('text-[10px] font-semibold text-[#71717A] tracking-wider px-2.5 py-1 uppercase')
-                for c in DADOS.cluster_info[:100]:
-                    nome_c = (DADOS.casos_cadastrados.get(c['id'], {}).get('nome') or c['hub_label']).upper()
-                    if termo in nome_c or termo in c['id']:
-                        with ui.row().classes('w-full items-center justify-between p-2 rounded-md hover:bg-[#222225] cursor-pointer transition-colors').on('click', lambda cid=c['id']: ctx.abrir_caso_overview(cid)):
-                            with ui.row().classes('items-center gap-2'):
-                                ui.icon('folder', size='14px').classes('text-[#71717A]')
-                                ui.label(f"{nome_c[:28]} ({c['id']})").classes('text-xs text-gray-200 font-medium')
-                            ui.label('Abrir').classes('text-[10px] text-[#71717A] tracking-widest uppercase')
-                        encontrados += 1
-                        if encontrados >= 8:
-                            break
-        ipt_pal.on_value_change(lambda e: filtrar_palette(e.value))
 
     # -------------------------------------------------------------------
     # DIALOG: GESTÃO DE BASES & INGESTÃO
@@ -172,7 +141,6 @@ def criar_dialogos_globais(ctx: "Pagina") -> None:
                 btn_aplicar_datas = ui.button('2. Aplicar correção', on_click=dlg_conf_datas.open).classes('flex-1 bg-[#FF7300] text-white text-xs')
                 btn_aplicar_datas.disable()
 
-    ctx.dlg_palette = dlg_palette
     ctx.dlg_ingestao = dlg_ingestao
 
 
