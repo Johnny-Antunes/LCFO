@@ -22,14 +22,16 @@ def render(m: ContextoMesa, lado: str) -> None:
     payload = m.payload
     chave_grafo = f"{identificador_caso}_{lado}"
     grafo = GrafoBidirecionalNiceGUI(chave=chave_grafo)
-    grafo.render(payload)
+    # Área do topo coberta pelo HUD da mesa: botões, banners e drawer do grafo ficam abaixo dela.
+    layout = {"topo": m.topo_livre}
+    grafo.render({**payload, "layout": layout})
 
     def _montar_payload_atual(layout: str):
         p, _, _, _ = montar_payload_grafo(st, 
             identificador_caso, cluster_obj is not None, cluster_obj, df_dados, resumo_descoberta, layout,
             chave_layout=chave_layout
         )
-        return p
+        return {**p, "layout": layout}
 
     st.contexto_grafo_ativo[lado] = {
         "identificador_caso": identificador_caso,
