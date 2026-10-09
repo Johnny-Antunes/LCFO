@@ -36,6 +36,7 @@ const NOME_UF = {
   RS: 'Rio Grande do Sul', RO: 'Rondônia', RR: 'Roraima', SC: 'Santa Catarina', SP: 'São Paulo', SE: 'Sergipe', TO: 'Tocantins',
 };
 const UNIDADES = { estados: 'Estados', municipios: 'Municípios', bolhas: 'Bolhas' };
+const MARCADORES = { circulos: 'Círculos', area: 'Só área' };   // mapa do caso
 const METRICAS = { alerta: 'Alerta', volume: 'Volume', desvio: 'Desvio', taxa: 'Taxa /10 mil' };
 const CAMERA_MS = 480, ARRASTE_MIN = 5, PASSO_ZOOM = 1.55, PLAY_MS = 1100;
 const BOLHA_MAIOR = .045;      // maior bolha = 4,5% da largura do Brasil
@@ -513,22 +514,45 @@ function desenharCamadaCaso(ctx, k, dm, visivel) {
   }
   ctx.setLineDash([]);
   const regs = [...dm.mun.values()].filter(r => r.v).sort((a, b) => b.v - a.v);
+  ctx.globalAlpha = 1;
+  if ((S.marcadores || 'circulos') === 'area') {
+    // Só área: sem marcadores; quem esteve ativo no mês ganha o contorno laranja do próprio município.
+    if (comTempo) {
+      ctx.strokeStyle = C.COR.laranja; ctx.lineWidth = 2 / k;
+      for (const r of regs) { const m = geo.porId.get(r.id); if (r.n && visivel(m)) ctx.stroke(m.path); }
+    }
+    ctx.restore();
+    return;
+  }
+  // Círculos acompanham o zoom: tamanho cheio no enquadramento do caso, até ~1/3 afastando
+  // (antes ficavam com 28px fixos e, com o mapa afastado, viravam bolhas sobrepostas).
+  const escala = Math.min(1, Math.max(.35, Math.sqrt(k / kReferenciaCaso())));
   const maxV = Math.max(1, regs[0]?.v || 1);
   for (const r of regs) {
     const m = geo.porId.get(r.id);
     if (!visivel(m)) continue;
-    const px = Math.max(BOLHA_CASO_MIN_PX, Math.sqrt(r.v / maxV) * BOLHA_CASO_MAX_PX);
+    const px = Math.max(BOLHA_CASO_MIN_PX * escala, Math.sqrt(r.v / maxV) * BOLHA_CASO_MAX_PX * escala);
     const [ax, ay] = ancora(m);
-    ctx.globalAlpha = 1;
     ctx.beginPath(); ctx.arc(ax, ay, px / k, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(192,98,95,.38)'; ctx.fill();
-    ctx.strokeStyle = r.id === foco ? '#FFFFFF' : C.COR.carmim; ctx.lineWidth = 1.3 / k; ctx.stroke();
+    ctx.fillStyle = 'rgba(192,98,95,.45)'; ctx.fill();
+    ctx.strokeStyle = r.id === foco ? '#FFFFFF' : C.COR.carmim; ctx.lineWidth = 1.1 / k; ctx.stroke();
     if (comTempo && r.n) {                                   // ativo neste mês
-      ctx.beginPath(); ctx.arc(ax, ay, (px + 3.5) / k, 0, Math.PI * 2);
-      ctx.strokeStyle = C.COR.laranja; ctx.lineWidth = 2 / k; ctx.stroke();
+      if (px >= 7) {                                         // anel só quando o círculo é legível
+        ctx.beginPath(); ctx.arc(ax, ay, (px + 2.5) / k, 0, Math.PI * 2);
+        ctx.strokeStyle = C.COR.laranja; ctx.lineWidth = 1.6 / k; ctx.stroke();
+      } else {                                               // pequeno demais: preenche de laranja
+        ctx.beginPath(); ctx.arc(ax, ay, px / k, 0, Math.PI * 2);
+        ctx.fillStyle = C.COR.laranja; ctx.fill();
+      }
     }
   }
   ctx.restore();
+}
+
+/** Zoom do enquadramento inicial do caso (referência para o tamanho dos círculos). */
+function kReferenciaCaso() {
+  const caixa = caixaDoCaso();
+  return caixa ? cameraPara(S.geo, { caixa }, S.tam.w, S.tam.h, areaUtil()).k : (S.camera?.k || 1);
 }
 
 /** Deslocamentos impossíveis já ocorridos até o mês da linha do tempo. */
@@ -699,6 +723,8 @@ function montarControles() {
   const caso = S.payload.modo === 'caso';
   agendarAjusteControles();
   $('unidades').hidden = caso;
+  $('marcadores').hidden = !caso;
+  if (caso) segmentado('marcadores', MARCADORES, S.marcadores || 'circulos', v => { S.marcadores = v; S.sujo = true; montarControles(); montarLegenda(true); agendar(true); });
   segmentado('unidades', UNIDADES, S.unidade, u => aplicarEstado({ unidade: u }, true));
   const metricas = caso ? { volume: METRICAS.volume, taxa: METRICAS.taxa } : METRICAS;
   segmentado('metricas', metricas, S.metrica, m => aplicarEstado({ metrica: m }, true));
@@ -761,8 +787,9 @@ function montarLegenda(caso) {
   if (caso) {
     const extra = document.createElement('div'); extra.className = 'legenda-caso';
     const n = deslocamentosAteMes().length, crit = S.payload.criterio_deslocamento || {};
-    extra.innerHTML = `<span><i class="leg-circulo"></i>círculo = acionamentos acumulados</span>`
-      + (S.payload.meses.length > 1 ? `<span><i class="leg-anel"></i>anel = ativo no mês</span>` : '')
+    const soArea = (S.marcadores || 'circulos') === 'area';
+    extra.innerHTML = (soArea ? '' : `<span><i class="leg-circulo"></i>círculo = acionamentos acumulados</span>`)
+      + (S.payload.meses.length > 1 ? `<span><i class="leg-anel"></i>${soArea ? 'contorno laranja' : 'anel'} = ativo no mês</span>` : '')
       + `<span title="Mesma placa ou telefone em municípios a ≥ ${crit.km_mesmo_dia || 300} km no mesmo dia, ou ≥ ${crit.km_janela || 600} km em até ${crit.janela_dias ?? 1} dia(s). A base só tem datas, sem hora.">`
       + `<i class="leg-arco"></i>${n ? `${n} deslocamento${n > 1 ? 's' : ''} impossíve${n > 1 ? 'is' : 'l'}` : 'nenhum deslocamento impossível'}</span>`;
     leg.appendChild(extra);
