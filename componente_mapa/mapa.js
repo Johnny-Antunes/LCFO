@@ -316,7 +316,13 @@ function moverCamera(nova) {
   canvas.style.transformOrigin = '0 0';
   canvas.style.transform = `translate(${nova.x - b.x * f}px, ${nova.y - b.y * f}px) scale(${f})`;
   clearTimeout(S.tReraster);
-  S.tReraster = setTimeout(() => agendar(true), 130);
+  S.tReraster = setTimeout(rasterizarAoParar, 130);
+}
+/** Redesenho nítido depois do gesto — nunca com o botão ainda pressionado: uma pausa curta no meio do
+ *  arraste disparava o desenho completo do Brasil e o quadro pesado caía bem quando o mouse voltava a andar. */
+function rasterizarAoParar() {
+  if (S.toques.size) { S.tReraster = setTimeout(rasterizarAoParar, 130); return; }
+  agendar(true);
 }
 const ctxTeste = document.createElement('canvas').getContext('2d');
 
@@ -502,7 +508,16 @@ function desenharSobre() {
 }
 
 /* ------------------------------------------------------------------ teste de clique */
-function posicao(ev) { const b = canvas.getBoundingClientRect(); return [ev.clientX - b.left, ev.clientY - b.top]; }
+// Posição do cursor relativa ao #quadro, que NUNCA se move. Medir contra o próprio canvas era errado
+// durante o gesto: o canvas está deslocado por CSS transform (moverCamera), o retângulo dele anda junto
+// e cada pointermove "devolvia" parte do deslocamento — o mapa andava metade do mouse (medido: 150 de 300 px)
+// e a âncora do zoom pela roda escorregava entre eventos seguidos.
+const quadro = $('quadro');
+function posicao(ev) {
+  const b = S.retQuadro || (S.retQuadro = quadro.getBoundingClientRect());
+  return [ev.clientX - b.left, ev.clientY - b.top];
+}
+window.addEventListener('resize', () => { S.retQuadro = null; });
 
 function acertar(ev) {
   const [sx, sy] = posicao(ev), c = S.camera, x = (sx - c.x) / c.k, y = (sy - c.y) / c.k;
@@ -519,6 +534,7 @@ function acertar(ev) {
 
 canvas.addEventListener('pointerdown', ev => {
   if (ev.button !== 0) return;
+  S.retQuadro = null;                       // retângulo novo a cada gesto (o iframe pode ter mudado de lugar)
   const p = posicao(ev);
   S.toques.set(ev.pointerId, p);
   S.inter = { inicio: p, anterior: p, arrastando: false };
@@ -556,6 +572,7 @@ canvas.addEventListener('pointerup', ev => {
     }
   }
   S.inter = S.toques.size ? { ...S.inter, arrastando: true, anterior: [...S.toques.values()][0] } : {};
+  if (arrastou && !S.toques.size) { clearTimeout(S.tReraster); agendar(true); }   // soltou: nítido já no próximo quadro
 });
 canvas.addEventListener('pointercancel', () => { S.toques.clear(); S.inter = {}; });
 canvas.addEventListener('pointerleave', () => atualizarHover(null));
@@ -823,6 +840,7 @@ window.addEventListener('unhandledrejection', ev => mostrarErro(`Erro no mapa: $
 
 /* ------------------------------------------------------------------ início */
 new ResizeObserver(entradas => {
+  S.retQuadro = null;
   const { width, height } = entradas[0].contentRect;
   if (!width || !height) return;
   S.tam = { w: width, h: height };
