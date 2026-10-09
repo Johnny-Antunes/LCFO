@@ -54,4 +54,5 @@ class SessionState:
         self.radar_filtro = 0                         # bit do alerta (0 = todos)
         self.radar_metrica = "alerta"
         self.radar_unidade = "municipios"
-        self.radar_sidebar_recolhida = False
+        self.radar_esq_aberto = True                  # painel flutuante do radar (esquerda)
+        self.radar_dir_aberto = True                  # painel flutuante da praça (direita)

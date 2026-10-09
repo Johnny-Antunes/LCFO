@@ -37,6 +37,8 @@ kbd { font: 10px monospace; border: 1px solid var(--linha-forte); border-radius:
 
 .modos { position: absolute; top: calc(var(--seguro-topo) + var(--m)); right: calc(var(--seguro-dir) + var(--m));
   display: flex; gap: 6px; z-index: 3; flex-wrap: wrap; justify-content: flex-end; max-width: 70%; }
+#quadro.modos-abaixo .modos { top: calc(var(--seguro-topo) + var(--m) + 38px); left: calc(var(--seguro-esq) + var(--m));
+  right: auto; justify-content: flex-start; max-width: calc(100% - var(--seguro-esq) - var(--seguro-dir) - 2 * var(--m)); }
 .segmentado { display: flex; background: var(--superficie); border: 1px solid var(--linha); border-radius: 8px; padding: 2px; }
 .segmentado button { background: none; border: 0; padding: 4px 9px; border-radius: 6px; color: var(--tinta-3); white-space: nowrap; }
 .segmentado button:hover { color: var(--tinta); }

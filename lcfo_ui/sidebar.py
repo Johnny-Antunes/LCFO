@@ -29,6 +29,9 @@ def criar_sidebar(ctx: "Pagina") -> None:
     # -------------------------------------------------------------------
     @ui.refreshable
     def sidebar_container():
+        # Centro de Comando: o mapa ocupa a tela toda e o painel do radar faz o papel da gaveta.
+        if st.tela_ativa == "Centro de Comando" and not st.caso_ativo_id and not st.dados_descoberta:
+            return
         if st.sidebar_visivel:
             with ui.column().props('id=lcfo-entities-drawer').classes(
                 'h-full shrink-0 bg-[#18181A] border-r border-[#2B2B2F] p-3 overflow-y-auto custom-scroll relative'

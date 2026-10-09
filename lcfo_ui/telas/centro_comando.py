@@ -1,12 +1,20 @@
 """
-Centro de Comando: cockpit territorial em tela única (sem rolagem de página).
+Centro de Comando: cockpit territorial em tela cheia, com painéis de vidro flutuantes.
 
-  ┌ cabeçalho: mês · KPIs do mês · % mapeado · Mapa | Tabela ───────────────┐
-  │ esquerda (280px)  │ centro: mapa em Canvas (ou tabela) │ direita (340px) │
-  │ evolução mensal,  │ drill Brasil > UF > município,      │ ranking em      │
-  │ novos / saíram,   │ linha do tempo mensal               │ destaque, ou o  │
-  │ composição        │                                     │ funil do município│
+  ┌──────────────────────────────────────────────────────────────────────────┐
+  │ ┌ Radar ──────┐            mapa em Canvas (tela inteira)   ┌ Praça ────┐ │
+  │ │ mês · KPIs  │                                             │ funil,    │ │
+  │ │ evolução    │                                             │ Blacklist,│ │
+  │ │ filtros     │                                             │ bairros,  │ │
+  │ │ ranking     │                                             │ autuar    │ │
+  │ │      [‹]    │          (linha do tempo do próprio mapa)   │    [›]    │ │
+  │ └─────────────┘                                             └───────────┘ │
   └──────────────────────────────────────────────────────────────────────────┘
+
+O mapa ocupa a área inteira; os painéis flutuam por cima e podem ser
+recolhidos. A cada mudança o Python informa ao mapa quanto de cada borda está
+coberto (enviar_layout), e a câmera e os controles do mapa ficam na área livre.
+A gaveta "Cases" do app não é desenhada nesta tela (ver sidebar.py).
 
 Os dados (radar mês a mês) são calculados fora do event loop (run.io_bound),
 assim como o funil de cada município. O Python guarda o estado confirmado
@@ -38,6 +46,11 @@ ORDENS = [("criticos", "Críticos"), ("volume", "Volume"), ("az", "A-Z")]
 CLASSE_PILULA = "px-2.5 h-6 rounded-full text-[11px] border"
 PILULA_ATIVA = "bg-[#FF7300]/15 text-[#FF7300] border-[#FF7300]/40"
 PILULA_INATIVA = "bg-[#18181A] text-[#71717A] border-[#2B2B2F] hover:text-white"
+
+# Painéis flutuantes (px). O mapa recebe essas medidas como área coberta.
+LARGURA_ESQ, LARGURA_DIR, MARGEM, LARGURA_RECOLHIDO = 330, 350, 12, 48
+VIDRO = 'bg-[#18181A]/90 backdrop-blur-md border border-[#2B2B2F] rounded-xl shadow-2xl'
+TITULO_SECAO = 'text-[10px] font-semibold text-[#71717A] uppercase tracking-wider'
 
 
 def _fmt_mes(m: str) -> str:
@@ -79,14 +92,6 @@ def _indicador_carregando(texto: str) -> None:
 
 
 def render(ctx: "Pagina") -> None:
-    st = ctx.st
-    # A gaveta "Cases" (280px) espremeria o mapa: recolhe uma vez ao entrar (Ctrl+B reabre).
-    if not st.radar_sidebar_recolhida:
-        st.radar_sidebar_recolhida = True
-        if st.sidebar_visivel:
-            st.sidebar_visivel = False
-            ui.timer(0.01, ctx.sidebar_container.refresh, once=True)
-
     area = ui.column().classes('w-full h-full gap-0 overflow-hidden')
     with area:
         with ui.column().classes('p-6 gap-1'):
@@ -125,22 +130,39 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
     ibge = carregar_municipios_ibge()
     estado: Dict[str, Any] = {"resumo": resumo_do_mes(dados, st.radar_mes), "mapa": None, "seq_funil": 0}
 
+    # ------------------------------------------------------------ área coberta pelos painéis
+    def _layout() -> Dict[str, int]:
+        esq = LARGURA_ESQ + 2 * MARGEM if st.radar_esq_aberto else LARGURA_RECOLHIDO + MARGEM
+        dir_ = 0
+        if st.radar_mun:
+            dir_ = LARGURA_DIR + 2 * MARGEM if st.radar_dir_aberto else LARGURA_RECOLHIDO + MARGEM
+        return {"topo": 0, "base": 0, "esq": esq, "dir": dir_}
+
+    def _avisar_layout():
+        if estado["mapa"] and st.radar_visao == "mapa":
+            estado["mapa"].enviar_layout(**_layout())
+        elif st.radar_visao == "tabela":
+            centro.refresh()
+
     # ------------------------------------------------------------ sincronização
     def _recalcular():
         estado["resumo"] = resumo_do_mes(dados, st.radar_mes)
 
     def selecionar(uf, mun, mes=None, avisar_mapa=True):
         mudou_mes = mes is not None and mes != st.radar_mes
+        abriu_ou_fechou = (st.radar_mun is None) != (mun is None)
         st.radar_uf, st.radar_mun = uf, mun
+        if mun:
+            st.radar_dir_aberto = True
         if mudou_mes:
             st.radar_mes = mes
             _recalcular()
-            cabecalho.refresh()
             if st.radar_visao == "tabela":
                 centro.refresh()
-        # A coluna esquerda mostra a série do recorte aberto (Brasil / UF / município).
-        coluna_esquerda.refresh()
-        coluna_direita.refresh()
+        painel_esquerdo.refresh()
+        painel_direito.refresh()
+        if abriu_ou_fechou:
+            _avisar_layout()            # antes do estado: a câmera voa já para a área livre nova
         if avisar_mapa and estado["mapa"] and st.radar_visao == "mapa":
             estado["mapa"].enviar_estado(st.radar_uf, st.radar_mun, st.radar_mes)
 
@@ -158,108 +180,35 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
         if mudou:
             selecionar(valor.get("uf"), valor.get("municipio"), mes, avisar_mapa=False)
 
-    # ------------------------------------------------------------ cabeçalho
-    @ui.refreshable
-    def cabecalho():
-        k = estado["resumo"]["kpis"]
-        with ui.row().classes('w-full h-11 shrink-0 items-center gap-4 px-4 border-b border-[#2B2B2F] bg-[#121214] no-wrap'):
-            ui.icon('radar', size='18px').classes('text-[#FF7300]')
-            ui.label('Radar Territorial').classes('text-sm font-bold text-white whitespace-nowrap')
-            ui.label(f"Mês: {_fmt_mes(estado['resumo']['mes'])}").classes(
-                'text-xs text-gray-300 px-2 py-0.5 rounded bg-[#18181A] border border-[#2B2B2F] whitespace-nowrap')
-            pct_mapeado = f"{p['pct_mapeado'] * 100:.1f}".replace(".", ",")
-            ui.html(
-                f"<span style='font-size:11px; color:#A1A1AA; white-space:nowrap;'>"
-                f"<b style='color:#C0625F'>{k['municipios_em_alerta']}</b> municípios em alerta · "
-                f"<b style='color:#EDEDED'>{_fmt_int(k['acionamentos'])}</b> acionamentos "
-                f"({k['pct_em_alerta'] * 100:.0f}% em alerta) · "
-                f"<b style='color:#8F86B5'>{k['watchlist']}</b> watchlist · "
-                f"{pct_mapeado}% mapeado</span>"
-            ).classes('flex-1 min-w-0 overflow-hidden')
-            if dados["auditoria"]:
-                with ui.button(f"{len(dados['auditoria'])} sem código IBGE", icon='rule', color=None).props(
-                        'flat dense no-caps').classes('text-[11px] text-[#C9A66B]'):
-                    with ui.menu().classes('bg-[#18181A] border border-[#2B2B2F] p-2 max-h-80 overflow-y-auto custom-scroll'):
-                        ui.label('Municípios do banco que não casaram com a malha do IBGE').classes('text-[11px] text-[#71717A] mb-1')
-                        for a in dados["auditoria"][:60]:
-                            ui.label(f"{a['cidade']} / {a['uf']} — {_fmt_int(a['total'])} acionamentos").classes('text-xs text-gray-300')
-            with ui.row().classes('gap-1 shrink-0'):
-                for chave, rot, icone in [("mapa", "Mapa", "map"), ("tabela", "Tabela", "table_chart")]:
-                    ativo = st.radar_visao == chave
-                    ui.button(rot, icon=icone, color=None, on_click=lambda c=chave: _trocar_visao(c)).props('flat dense no-caps').classes(
-                        f"{CLASSE_PILULA} {PILULA_ATIVA if ativo else PILULA_INATIVA}")
+    def _alternar(lado: str):
+        if lado == "esq":
+            st.radar_esq_aberto = not st.radar_esq_aberto
+            painel_esquerdo.refresh()
+        else:
+            st.radar_dir_aberto = not st.radar_dir_aberto
+            painel_direito.refresh()
+        _avisar_layout()
 
     def _trocar_visao(v):
         if st.radar_visao != v:
             st.radar_visao = v
-            cabecalho.refresh()
+            painel_esquerdo.refresh()
             centro.refresh()
 
-    # ------------------------------------------------------------ coluna esquerda
-    @ui.refreshable
-    def coluna_esquerda():
-        r = estado["resumo"]
-        if st.radar_mun:
-            serie = [x or 0 for x in p["municipios"][st.radar_mun]["v"]]
-            escopo = f"{ibge[st.radar_mun]['nome']} / {ibge[st.radar_mun]['uf']}"
-        elif st.radar_uf:
-            serie = [sum((d["v"][i] or 0) for c, d in p["municipios"].items() if ibge.get(c, {}).get("uf") == st.radar_uf)
-                     for i in range(n_meses)]
-            escopo = st.radar_uf
-        else:
-            serie, escopo = r["serie_nacional"], "Brasil"
-        ui.label('Evolução mensal').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider')
-        ui.label(f"{escopo} · clique num mês para levar o mapa até ele").classes('text-[10px] text-[#52525B] -mt-1')
-        ui.echart({
-            "backgroundColor": "transparent",
-            "grid": {"left": 34, "right": 8, "top": 10, "bottom": 22},
-            "tooltip": {"trigger": "axis", "backgroundColor": "rgba(24,24,26,.95)", "borderColor": "#2B2B2F",
-                        "textStyle": {"color": "#EDEDED", "fontSize": 11}},
-            "xAxis": {"type": "category", "data": [_fmt_mes(m) for m in p["meses"]],
-                      "axisLabel": {"color": "#71717A", "fontSize": 9}, "axisLine": {"lineStyle": {"color": "#2B2B2F"}}},
-            "yAxis": {"type": "value", "axisLabel": {"color": "#71717A", "fontSize": 9},
-                      "splitLine": {"lineStyle": {"color": "#1F1F23"}}},
-            "series": [{"type": "line", "data": serie, "smooth": True, "symbolSize": 6,
-                        "lineStyle": {"color": "#FF7300", "width": 2}, "itemStyle": {"color": "#FF7300"},
-                        "areaStyle": {"color": "rgba(255,115,0,.08)"},
-                        "markLine": {"symbol": "none", "silent": True, "lineStyle": {"color": "#EDEDED", "type": "dashed", "opacity": .5},
-                                     "data": [{"xAxis": st.radar_mes}], "label": {"show": False}}}],
-        }, on_point_click=lambda e: selecionar(st.radar_uf, st.radar_mun, int(e.data_index))).classes('w-full h-40')
-
-        def lista(titulo, itens, cor):
-            ui.label(f"{titulo} ({len(itens)})").classes('text-[10px] font-semibold uppercase tracking-wider mt-2').style(f'color:{cor}')
-            if not itens:
-                ui.label('nenhum').classes('text-[11px] text-[#52525B]')
-            for cod in itens[:12]:
-                m = ibge.get(cod, {})
-                ui.label(f"{m.get('nome', cod)} / {m.get('uf', '')}").classes(
-                    'text-xs text-gray-300 hover:text-[#FF7300] cursor-pointer truncate').on(
-                    'click', lambda c=cod: selecionar(ibge[c]["uf"], c))
-
-        lista('Novos alertas', r["novos"], '#C0625F')
-        lista('Saíram do alerta', [s["codigo"] for s in r["sairam"]], '#6FA98A')
-
-        k = r["kpis"]
-        tot = max(k["acionamentos"], 1)
-        ui.label('Composição do mês').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider mt-3')
-        for rot, val, cor in [("Pet", k["pet"], "#C9A66B"), ("Residencial", k["residencial"], "#6C93B0"),
-                              ("Outros", k["acionamentos"] - k["pet"] - k["residencial"], "#3F3F46")]:
-            with ui.row().classes('w-full items-center gap-2 no-wrap'):
-                ui.label(rot).classes('text-[11px] text-gray-400 w-20 shrink-0')
-                with ui.element('div').classes('flex-1 h-2 rounded bg-[#1F1F23] overflow-hidden'):
-                    ui.element('div').classes('h-full rounded').style(f'width:{val / tot * 100:.1f}%; background:{cor}')
-                ui.label(f"{val / tot * 100:.0f}%").classes('text-[11px] text-gray-300 w-9 text-right shrink-0')
-
-    # ------------------------------------------------------------ centro
+    # ------------------------------------------------------------ centro: mapa (fundo) ou tabela
     @ui.refreshable
     def centro():
         if st.radar_visao == "mapa":
-            with ui.element('div').classes('relative w-full h-full'):
-                estado["mapa"] = MapaTerritorialNiceGUI(ctx, "mapa_radar", ao_mudar_mapa).render(p)
+            with ui.element('div').classes('absolute inset-0'):
+                # Cópia rasa: o payload vem de cache compartilhado; o layout é desta sessão.
+                estado["mapa"] = MapaTerritorialNiceGUI(ctx, "mapa_radar", ao_mudar_mapa).render({**p, "layout": _layout()})
             return
         estado["mapa"] = None
+        lay = _layout()
         linhas = estado["resumo"]["em_alerta"]
-        with ui.column().classes('w-full h-full p-4 overflow-y-auto custom-scroll'):
+        with ui.column().classes('absolute inset-0 py-3 overflow-y-auto custom-scroll').style(
+                f'padding-left:{lay["esq"]}px; padding-right:{lay["dir"] + MARGEM}px'):
+            ui.label(f"Municípios em alerta · {_fmt_mes(estado['resumo']['mes'])}").classes('text-sm font-bold text-gray-200 mb-1')
             if not linhas:
                 ui.label('Nenhum município em alerta neste mês.').classes('text-[#71717A]')
                 return
@@ -271,13 +220,115 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
             ui.table.from_pandas(sanitizar_df_para_tabela(df), pagination=20).classes(
                 'w-full bg-[#18181A] border border-[#2B2B2F] text-xs rounded-xl')
 
-    # ------------------------------------------------------------ coluna direita
+    # ------------------------------------------------------------ painel esquerdo (radar)
     @ui.refreshable
-    def coluna_direita():
-        if st.radar_mun:
-            _painel_municipio()
-        else:
+    def painel_esquerdo():
+        if not st.radar_esq_aberto:
+            with ui.button(color=None, on_click=lambda: _alternar("esq")).props('flat dense').classes(
+                    f'absolute top-3 left-3 z-20 {VIDRO} w-12 h-12').tooltip('Abrir o painel do radar'):
+                with ui.column().classes('items-center gap-0'):
+                    ui.icon('radar', size='18px').classes('text-[#FF7300]')
+                    ui.icon('chevron_right', size='14px').classes('text-[#71717A]')
+            return
+
+        r = estado["resumo"]
+        k = r["kpis"]
+        with ui.column().classes(
+                f'absolute top-3 left-3 bottom-3 z-20 {VIDRO} p-3 gap-2 overflow-hidden no-wrap').style(f'width:{LARGURA_ESQ}px'):
+            with ui.row().classes('w-full items-center gap-2 no-wrap'):
+                ui.icon('radar', size='18px').classes('text-[#FF7300]')
+                ui.label('Radar Territorial').classes('text-sm font-bold text-white whitespace-nowrap')
+                ui.label(f"Mês: {_fmt_mes(r['mes'])}").classes(
+                    'text-[11px] text-gray-300 px-2 py-0.5 rounded bg-[#141416] border border-[#2B2B2F] whitespace-nowrap')
+                ui.space()
+                ui.button(icon='chevron_left', color=None, on_click=lambda: _alternar("esq")).props(
+                    'flat dense round size=sm').classes('text-[#71717A] hover:text-white').tooltip('Recolher (mais mapa)')
+
+            pct_mapeado = f"{p['pct_mapeado'] * 100:.1f}".replace(".", ",")
+            with ui.element('div').classes('w-full grid grid-cols-3 gap-1.5'):
+                for valor, rotulo, cor in [
+                    (str(k['municipios_em_alerta']), 'em alerta', '#C0625F'),
+                    (_fmt_int(k['acionamentos']), 'acionamentos', '#EDEDED'),
+                    (f"{k['pct_em_alerta'] * 100:.0f}%", 'do volume em alerta', '#FF7300'),
+                    (str(k['watchlist']), 'watchlist', '#8F86B5'),
+                    (f"{pct_mapeado}%", 'mapeado', '#6FA98A'),
+                    (str(len(r['novos'])), 'novos alertas', '#C9A66B'),
+                ]:
+                    with ui.column().classes('gap-0 px-2 py-1 rounded-md bg-[#141416] border border-[#2B2B2F]'):
+                        ui.label(valor).classes('text-sm font-bold leading-tight').style(f'color:{cor}')
+                        ui.label(rotulo).classes('text-[9px] text-[#71717A] leading-tight')
+
+            with ui.row().classes('w-full items-center gap-1 no-wrap'):
+                for chave, rot, icone in [("mapa", "Mapa", "map"), ("tabela", "Tabela", "table_chart")]:
+                    ui.button(rot, icon=icone, color=None, on_click=lambda c=chave: _trocar_visao(c)).props('flat dense no-caps').classes(
+                        f"{CLASSE_PILULA} {PILULA_ATIVA if st.radar_visao == chave else PILULA_INATIVA}")
+                ui.space()
+                if dados["auditoria"]:
+                    with ui.button(f"{len(dados['auditoria'])} sem IBGE", icon='rule', color=None).props(
+                            'flat dense no-caps').classes('text-[10px] text-[#C9A66B]'):
+                        with ui.menu().classes('bg-[#18181A] border border-[#2B2B2F] p-2 max-h-80 overflow-y-auto custom-scroll'):
+                            ui.label('Municípios do banco que não casaram com a malha do IBGE').classes('text-[11px] text-[#71717A] mb-1')
+                            for a in dados["auditoria"][:60]:
+                                ui.label(f"{a['cidade']} / {a['uf']} — {_fmt_int(a['total'])} acionamentos").classes('text-xs text-gray-300')
+
+            _evolucao()
+            with ui.expansion(f"Movimento do mês · {len(r['novos'])} novos, {len(r['sairam'])} saíram").classes(
+                    'w-full text-[11px] text-gray-300 bg-[#141416] rounded-md').props('dense'):
+                _movimento()
             _ranking()
+
+    def _evolucao():
+        if st.radar_mun:
+            serie = [x or 0 for x in p["municipios"][st.radar_mun]["v"]]
+            escopo = f"{ibge[st.radar_mun]['nome']} / {ibge[st.radar_mun]['uf']}"
+        elif st.radar_uf:
+            serie = [sum((d["v"][i] or 0) for c, d in p["municipios"].items() if ibge.get(c, {}).get("uf") == st.radar_uf)
+                     for i in range(n_meses)]
+            escopo = st.radar_uf
+        else:
+            serie, escopo = estado["resumo"]["serie_nacional"], "Brasil"
+        ui.label(f"Evolução · {escopo} · clique num mês").classes(TITULO_SECAO)
+        ui.echart({
+            "backgroundColor": "transparent",
+            "grid": {"left": 34, "right": 6, "top": 6, "bottom": 18},
+            "tooltip": {"trigger": "axis", "backgroundColor": "rgba(24,24,26,.95)", "borderColor": "#2B2B2F",
+                        "textStyle": {"color": "#EDEDED", "fontSize": 11}},
+            "xAxis": {"type": "category", "data": [_fmt_mes(m) for m in p["meses"]],
+                      "axisLabel": {"color": "#71717A", "fontSize": 8}, "axisLine": {"lineStyle": {"color": "#2B2B2F"}}},
+            "yAxis": {"type": "value", "axisLabel": {"color": "#71717A", "fontSize": 8},
+                      "splitLine": {"lineStyle": {"color": "#1F1F23"}}},
+            "series": [{"type": "line", "data": serie, "smooth": True, "symbolSize": 5,
+                        "lineStyle": {"color": "#FF7300", "width": 2}, "itemStyle": {"color": "#FF7300"},
+                        "areaStyle": {"color": "rgba(255,115,0,.08)"},
+                        "markLine": {"symbol": "none", "silent": True, "lineStyle": {"color": "#EDEDED", "type": "dashed", "opacity": .5},
+                                     "data": [{"xAxis": st.radar_mes}], "label": {"show": False}}}],
+        }, on_point_click=lambda e: selecionar(st.radar_uf, st.radar_mun, int(e.data_index))).classes('w-full h-28 shrink-0')
+
+    def _movimento():
+        r = estado["resumo"]
+
+        def lista(titulo, itens, cor):
+            ui.label(f"{titulo} ({len(itens)})").classes('text-[10px] font-semibold uppercase tracking-wider mt-1').style(f'color:{cor}')
+            if not itens:
+                ui.label('nenhum').classes('text-[11px] text-[#52525B]')
+            for cod in itens[:10]:
+                m = ibge.get(cod, {})
+                ui.label(f"{m.get('nome', cod)} / {m.get('uf', '')}").classes(
+                    'text-xs text-gray-300 hover:text-[#FF7300] cursor-pointer truncate').on(
+                    'click', lambda c=cod: selecionar(ibge[c]["uf"], c))
+
+        lista('Novos alertas', r["novos"], '#C0625F')
+        lista('Saíram do alerta', [s["codigo"] for s in r["sairam"]], '#6FA98A')
+        k = r["kpis"]
+        tot = max(k["acionamentos"], 1)
+        ui.label('Composição do mês').classes(f'{TITULO_SECAO} mt-2')
+        for rot, val, cor in [("Pet", k["pet"], "#C9A66B"), ("Residencial", k["residencial"], "#6C93B0"),
+                              ("Outros", k["acionamentos"] - k["pet"] - k["residencial"], "#3F3F46")]:
+            with ui.row().classes('w-full items-center gap-2 no-wrap'):
+                ui.label(rot).classes('text-[11px] text-gray-400 w-20 shrink-0')
+                with ui.element('div').classes('flex-1 h-2 rounded bg-[#1F1F23] overflow-hidden'):
+                    ui.element('div').classes('h-full rounded').style(f'width:{val / tot * 100:.1f}%; background:{cor}')
+                ui.label(f"{val / tot * 100:.0f}%").classes('text-[11px] text-gray-300 w-9 text-right shrink-0')
 
     def _ranking():
         linhas = estado["resumo"]["em_alerta"]
@@ -293,25 +344,27 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
             linhas = sorted(linhas, key=_gravidade, reverse=True)
 
         with ui.row().classes('w-full items-center justify-between'):
-            ui.label('Municípios em destaque' + (f' · {st.radar_uf}' if st.radar_uf else '')).classes('text-sm font-bold text-gray-200')
+            ui.label('Municípios em destaque' + (f' · {st.radar_uf}' if st.radar_uf else '')).classes('text-xs font-bold text-gray-200')
             if st.radar_uf:
                 ui.button('Brasil', icon='arrow_upward', color=None, on_click=lambda: selecionar(None, None)).props(
                     'flat dense no-caps').classes('text-[11px] text-[#71717A]')
         with ui.row().classes('w-full gap-1 flex-wrap'):
             for bit, rot in FILTROS:
-                ui.button(rot, color=None, on_click=lambda b=bit: (setattr(st, 'radar_filtro', b), coluna_direita.refresh())).props(
+                ui.button(rot, color=None, on_click=lambda b=bit: (setattr(st, 'radar_filtro', b), painel_esquerdo.refresh())).props(
                     'flat dense no-caps').classes(f"{CLASSE_PILULA} {PILULA_ATIVA if st.radar_filtro == bit else PILULA_INATIVA}")
         with ui.row().classes('w-full gap-1'):
             for chave, rot in ORDENS:
-                ui.button(rot, color=None, on_click=lambda c=chave: (setattr(st, 'radar_ordem', c), coluna_direita.refresh())).props(
+                ui.button(rot, color=None, on_click=lambda c=chave: (setattr(st, 'radar_ordem', c), painel_esquerdo.refresh())).props(
                     'flat dense no-caps').classes(f"{CLASSE_PILULA} {PILULA_ATIVA if st.radar_ordem == chave else PILULA_INATIVA}")
 
         with ui.column().classes('w-full gap-1 flex-1 min-h-0 overflow-y-auto custom-scroll pr-1'):
             if not linhas:
                 ui.label('Nenhum município em alerta com este filtro.').classes('text-xs text-[#71717A] mt-2')
             for l in linhas[:200]:
+                ativo = l["codigo"] == st.radar_mun
                 with ui.element('div').classes(
-                    'lcfo-linha-ranking w-full p-2 rounded-md bg-[#141416] hover:bg-[#222225] border border-transparent hover:border-[#2B2B2F] cursor-pointer'
+                    'lcfo-linha-ranking w-full p-2 rounded-md cursor-pointer border '
+                    + ('bg-[#FF7300]/10 border-[#FF7300]/40' if ativo else 'bg-[#141416] hover:bg-[#222225] border-transparent hover:border-[#2B2B2F]')
                 ).on('click', lambda c=l["codigo"], u=l["uf"]: selecionar(u, c)):
                     with ui.row().classes('w-full items-center gap-2 no-wrap'):
                         ui.label(l["uf"]).classes('text-[10px] font-bold text-[#71717A] w-6 shrink-0')
@@ -325,22 +378,42 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
                 for l in estado["resumo"]["em_alerta"]:
                     por_uf[l["uf"]] = por_uf.get(l["uf"], 0) + 1
                 if por_uf:
-                    ui.label('Estados').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider mt-3')
+                    ui.label('Estados').classes(f'{TITULO_SECAO} mt-3')
                     for uf, n in sorted(por_uf.items(), key=lambda x: -x[1]):
                         with ui.row().classes('w-full items-center justify-between px-2 py-1 rounded hover:bg-[#222225] cursor-pointer').on(
                                 'click', lambda u=uf: selecionar(u, None)):
                             ui.label(uf).classes('text-xs text-gray-300')
                             ui.label(f"{n} em alerta").classes('text-[11px] text-[#71717A]')
 
+    # ------------------------------------------------------------ painel direito (praça)
+    @ui.refreshable
+    def painel_direito():
+        cod = st.radar_mun
+        if not cod:
+            return
+        if not st.radar_dir_aberto:
+            with ui.button(color=None, on_click=lambda: _alternar("dir")).props('flat dense').classes(
+                    f'absolute top-3 right-3 z-20 {VIDRO} w-12 h-12').tooltip(f"Abrir {ibge[cod]['nome']}"):
+                with ui.column().classes('items-center gap-0'):
+                    ui.icon('location_on', size='18px').classes('text-[#FF7300]')
+                    ui.icon('chevron_left', size='14px').classes('text-[#71717A]')
+            return
+        with ui.column().classes(
+                f'absolute top-3 right-3 bottom-3 z-20 {VIDRO} p-3 gap-2 overflow-hidden no-wrap').style(f'width:{LARGURA_DIR}px'):
+            _painel_municipio()
+
     def _painel_municipio():
         cod = st.radar_mun
         info, m, d = dados["indice"][cod], ibge[cod], p["municipios"][cod]
         i = st.radar_mes
         bits = d["a"][i]
-        with ui.row().classes('w-full items-center justify-between'):
+        with ui.row().classes('w-full items-center gap-1 no-wrap'):
             ui.button('Ranking', icon='arrow_back', color=None, on_click=lambda: selecionar(st.radar_uf, None)).props(
                 'flat dense no-caps').classes('text-[11px] text-[#71717A]')
+            ui.space()
             ui.label(f"IBGE {cod}").classes('text-[10px] text-[#52525B]')
+            ui.button(icon='chevron_right', color=None, on_click=lambda: _alternar("dir")).props(
+                'flat dense round size=sm').classes('text-[#71717A] hover:text-white').tooltip('Recolher (mais mapa)')
         ui.label(f"{m['nome']} / {m['uf']}").classes('text-base font-bold text-white leading-tight')
         ui.label(f"{_fmt_int(m['pop'])} hab. (Censo 2022) · {_fmt_mes(p['meses'][i])}").classes('text-[11px] text-[#71717A]')
         ui.html(
@@ -360,7 +433,7 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
                                          for v, a in zip(d["v"], d["a"])], "barWidth": "60%"},
                 {"type": "line", "data": d["m"], "symbol": "none", "lineStyle": {"color": "#C9A66B", "type": "dashed", "width": 1}},
             ],
-        }).classes('w-full h-24')
+        }).classes('w-full h-24 shrink-0')
 
         box = ui.column().classes('w-full gap-2 flex-1 min-h-0 overflow-y-auto custom-scroll pr-1')
         with box:
@@ -391,8 +464,7 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
         if not dados_inf["total_ocorrencias"]:
             ui.label('Nenhuma ocorrência detalhada para este município.').classes('text-xs text-[#71717A]')
             return
-        ui.label(f"Funil da praça · {_fmt_int(dados_inf['total_ocorrencias'])} ocorrências (histórico completo)").classes(
-            'text-[10px] font-semibold text-[#71717A] uppercase tracking-wider')
+        ui.label(f"Funil da praça · {_fmt_int(dados_inf['total_ocorrencias'])} ocorrências (histórico completo)").classes(TITULO_SECAO)
 
         def marca(chave):
             out = []
@@ -424,7 +496,7 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
             bairros = df_c["bairro"].fillna("").astype(str).str.strip()
             top_b = bairros[bairros != ""].value_counts().head(6)
             if not top_b.empty:
-                ui.label('Bairros mais frequentes').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider mt-1')
+                ui.label('Bairros mais frequentes').classes(f'{TITULO_SECAO} mt-1')
                 for b, n in top_b.items():
                     with ui.row().classes('w-full justify-between no-wrap'):
                         ui.label(b).classes('text-[11px] text-gray-300 truncate')
@@ -449,12 +521,7 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
             'w-full bg-[#FF7300] hover:bg-[#E0670A] text-white text-xs font-semibold h-8 rounded-md mt-2')
 
     # ------------------------------------------------------------ montagem
-    with ui.column().classes('w-full h-full gap-0 overflow-hidden'):
-        cabecalho()
-        with ui.row().classes('w-full flex-1 min-h-0 gap-0 no-wrap'):
-            with ui.column().classes('w-[280px] shrink-0 h-full p-3 gap-1 overflow-y-auto custom-scroll border-r border-[#2B2B2F] bg-[#141416]'):
-                coluna_esquerda()
-            with ui.element('div').classes('relative flex-1 min-w-0 h-full'):
-                centro()
-            with ui.column().classes('w-[340px] shrink-0 h-full p-3 gap-2 overflow-hidden border-l border-[#2B2B2F] bg-[#141416]'):
-                coluna_direita()
+    with ui.element('div').classes('relative w-full h-full overflow-hidden'):
+        centro()
+        painel_esquerdo()
+        painel_direito()

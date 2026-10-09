@@ -124,6 +124,24 @@ function definirLayout(l) {
   q.setProperty('--seguro-base', S.layout.base + 'px');
   q.setProperty('--seguro-esq', S.layout.esq + 'px');
   q.setProperty('--seguro-dir', S.layout.dir + 'px');
+  agendarAjusteControles();
+}
+
+/** No máx. uma medição por quadro, depois de tudo o que mexe no topo (layout, migalhas, controles). */
+function agendarAjusteControles() {
+  if (S.ajustePendente) return;
+  S.ajustePendente = true;
+  requestAnimationFrame(() => { S.ajustePendente = false; ajustarControles(); });
+}
+
+/** Faixa livre estreita (painéis do app abertos dos dois lados): os botões de modo, que ficam no topo
+ *  à direita, colidiam com as migalhas/busca à esquerda. Nesse caso descem para uma segunda linha. */
+function ajustarControles() {
+  const quadroEl = $('quadro'), topo = document.querySelector('.topo'), modos = document.querySelector('.modos');
+  if (!topo || !modos) return;
+  quadroEl.classList.remove('modos-abaixo');
+  const a = topo.getBoundingClientRect(), b = modos.getBoundingClientRect();
+  if (a.right + 8 > b.left) quadroEl.classList.add('modos-abaixo');
 }
 
 function aplicarLayout(l) {
@@ -609,6 +627,7 @@ function marcarSegmentado(id, valor) {
 /** Constrói os controles uma vez por payload (antes eram refeitos a cada tick do slider). */
 function montarControles() {
   const caso = S.payload.modo === 'caso';
+  agendarAjusteControles();
   $('unidades').hidden = caso;
   segmentado('unidades', UNIDADES, S.unidade, u => aplicarEstado({ unidade: u }, true));
   const metricas = caso ? { volume: METRICAS.volume, taxa: METRICAS.taxa } : METRICAS;
@@ -626,6 +645,7 @@ function montarControles() {
 
 /** Atualiza só o que mudou: estados dos botões, rótulo do mês, migalhas e legenda. */
 function atualizarUI(agora = false) {
+  agendarAjusteControles();            // as migalhas mudam de largura (Brasil › UF › município)
   if (!S.payload) return;
   if (!agora) { S.sujoUI = true; agendar(false); return; }
   const caso = S.payload.modo === 'caso';
@@ -893,6 +913,7 @@ window.addEventListener('unhandledrejection', ev => mostrarErro(`Erro no mapa: $
 
 /* ------------------------------------------------------------------ início */
 new ResizeObserver(entradas => {
+  agendarAjusteControles();
   S.retQuadro = null;
   const { width, height } = entradas[0].contentRect;
   if (!width || !height) return;
