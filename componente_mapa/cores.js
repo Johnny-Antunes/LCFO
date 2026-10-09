@@ -28,6 +28,7 @@ const rampa = (de, ate, passos) => {
 export const FUNDO = '#121214';
 export const BASE = '#1d1d21';        // município com dados, sem destaque
 export const VAZIO = '#17171a';       // sem acionamentos no mês
+export const TINTA_2 = '#A1A1AA';
 export const COR = { ambar: '#C9A66B', laranja: '#FF7300', carmim: '#C0625F', foco: '#FFFFFF' };
 
 // Severidade do alerta: 1 = um alerta; 2 = explosão ou dois alertas; 3 = explosão + outro (ou 3+).

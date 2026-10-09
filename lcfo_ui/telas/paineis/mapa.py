@@ -2,11 +2,17 @@
 Painel da mesa: Radar Territorial (Mapa) do caso.
 
 Mesmo componente em Canvas do Centro de Comando, em modo "caso": colore os
-municípios pelos acionamentos do caso e enquadra a câmera neles. À direita,
-a lista de municípios (clique leva o mapa até ele) e os bairros do
-município aberto. Os pontos de cada assistência não são plotados: hoje a
-coordenada de cada uma é o centro da cidade, então o município é a menor
-unidade fiel.
+municípios pelos acionamentos do caso e enquadra a câmera neles.
+
+Layout (mesmo conceito do grafo): o mapa ocupa a área toda, ATRÁS do HUD e do
+dock de painéis da mesa; a lista "Municípios do caso" é um painel de vidro
+flutuante à direita (recolhível). Como o HUD e o painel cobrem parte do canvas,
+o Python informa essas áreas ao componente (payload["layout"] e enviar_layout):
+a câmera enquadra o caso na área livre e os controles do mapa (modos, zoom,
+legenda) ficam fora do que está coberto.
+
+Os pontos de cada assistência não são plotados: hoje a coordenada de cada uma é
+o centro da cidade, então o município é a menor unidade fiel.
 """
 
 from __future__ import annotations
@@ -15,14 +21,19 @@ from typing import Any, Dict
 
 from nicegui import ui
 
+from lcfo_ui.config import ALTURA_HUD_MESA, LARGURA_PAINEL_MAPA
 from lcfo_ui.mapa import MapaTerritorialNiceGUI
 from lcfo_ui.servicos import carregar_municipios_ibge, montar_payload_mapa_caso
 from lcfo_ui.telas.contexto_mesa import ContextoMesa
 from territorio_engine import resolver_codigo_ibge
 
+MARGEM_PAINEL = 12          # px entre o painel flutuante e a borda
+LARGURA_CHIP = 40           # botão que reabre o painel recolhido
+
 
 def render(m: ContextoMesa, lado: str) -> None:
     ctx, df_dados = m.ctx, m.df_dados
+    st = ctx.st
     payload = montar_payload_mapa_caso(df_dados)
     if not payload["municipios"]:
         with ui.column().classes('w-full h-full pt-14 px-8'):
@@ -31,22 +42,40 @@ def render(m: ContextoMesa, lado: str) -> None:
 
     ibge = carregar_municipios_ibge()
     total = sum(d["v"][0] for d in payload["municipios"].values()) or 1
-    estado: Dict[str, Any] = {"uf": None, "mun": None, "mapa": None}
+    estado: Dict[str, Any] = {"uf": None, "mun": None, "mapa": None, "aberta": st.mapa_lista_aberta}
+
+    # Painel único: o mapa passa por trás do HUD e do dock (topo coberto). Tela dividida: o painel
+    # já começa abaixo do cabeçalho de cada metade, nada cobre o topo.
+    unico = lado == "unico"
+    topo = ALTURA_HUD_MESA if unico else 0
+
+    def inset_direito() -> int:
+        return (LARGURA_PAINEL_MAPA + MARGEM_PAINEL) if estado["aberta"] else (LARGURA_CHIP + MARGEM_PAINEL)
+
+    payload["layout"] = {"topo": topo, "base": 0, "esq": 0, "dir": inset_direito()}
+
+    # Código IBGE de cada ocorrência, resolvido uma vez (antes era refeito, linha a linha, a cada clique).
+    tem_bairro = {"cidade", "uf", "bairro"} <= set(df_dados.columns)
+    cods_linhas = [resolver_codigo_ibge(c, u) for c, u in zip(df_dados["cidade"], df_dados["uf"])] if tem_bairro else []
 
     def ao_mudar_mapa(valor: Dict[str, Any]):
         if valor.get("tipo") != "mapa_estado":
             return
         estado["uf"], estado["mun"] = valor.get("uf"), valor.get("municipio")
-        lista.refresh()
+        painel.refresh()
 
     def abrir(cod):
         estado["uf"], estado["mun"] = ibge[cod]["uf"], cod
         estado["mapa"].enviar_estado(estado["uf"], cod, 0)
-        lista.refresh()
+        painel.refresh()
 
-    @ui.refreshable
-    def lista():
-        ui.label('Municípios do caso').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider')
+    def alternar_painel():
+        estado["aberta"] = not estado["aberta"]
+        st.mapa_lista_aberta = estado["aberta"]
+        painel.refresh()
+        estado["mapa"].enviar_layout(topo, 0, 0, inset_direito())
+
+    def conteudo():
         for cod, d in sorted(payload["municipios"].items(), key=lambda x: -x[1]["v"][0]):
             ativo = cod == estado["mun"]
             with ui.row().classes(
@@ -62,21 +91,39 @@ def render(m: ContextoMesa, lado: str) -> None:
             for a in payload["auditoria"]:
                 ui.label(f"{a['cidade']} / {a['uf']} — {a['total']}").classes('text-[11px] text-gray-400')
 
-        if estado["mun"] and {"cidade", "uf", "bairro"} <= set(df_dados.columns):
-            do_mun = df_dados[[resolver_codigo_ibge(c, u) == estado["mun"] for c, u in zip(df_dados["cidade"], df_dados["uf"])]]
+        if estado["mun"] and tem_bairro:
+            do_mun = df_dados[[c == estado["mun"] for c in cods_linhas]]
             bairros = do_mun["bairro"].fillna("").astype(str).str.strip()
-            top = bairros[bairros != ""].value_counts().head(10)
+            top_b = bairros[bairros != ""].value_counts().head(10)
             ui.label(f"Bairros · {ibge[estado['mun']]['nome']}").classes(
                 'text-[10px] font-semibold text-[#71717A] uppercase tracking-wider mt-3')
-            if top.empty:
+            if top_b.empty:
                 ui.label('sem bairro informado').classes('text-[11px] text-[#52525B]')
-            for b, n in top.items():
+            for b, n in top_b.items():
                 with ui.row().classes('w-full justify-between no-wrap px-2'):
                     ui.label(b).classes('text-[11px] text-gray-300 truncate')
                     ui.label(str(n)).classes('text-[11px] text-gray-400 shrink-0')
 
-    with ui.row().classes('w-full h-full gap-0 no-wrap pt-14'):
-        with ui.element('div').classes('relative flex-1 min-w-0 h-full'):
-            estado["mapa"] = MapaTerritorialNiceGUI(ctx, f"mapa_caso_{m.identificador_caso}_{lado}", ao_mudar_mapa).render(payload)
-        with ui.column().classes('w-[280px] shrink-0 h-full p-3 gap-1 overflow-y-auto custom-scroll border-l border-[#2B2B2F] bg-[#141416]'):
-            lista()
+    @ui.refreshable
+    def painel():
+        topo_css = f'top:{topo + MARGEM_PAINEL}px;'
+        if not estado["aberta"]:
+            ui.button(icon='list', color=None, on_click=alternar_painel).props('flat dense round').classes(
+                'absolute right-3 z-30 lcfo-panel text-gray-300 hover:text-white'
+            ).style(topo_css).tooltip('Municípios do caso')
+            return
+        with ui.column().classes(
+            f'absolute right-3 bottom-3 z-30 w-[{LARGURA_PAINEL_MAPA}px] lcfo-panel p-3 gap-1 no-wrap min-h-0'
+        ).style(topo_css):
+            with ui.row().classes('w-full items-center justify-between no-wrap'):
+                ui.label('Municípios do caso').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider')
+                ui.button(icon='chevron_right', color=None, on_click=alternar_painel).props('flat dense round size=sm').classes(
+                    'text-[#71717A] hover:text-white').tooltip('Recolher')
+            with ui.column().classes('w-full gap-1 flex-1 min-h-0 overflow-y-auto custom-scroll pr-1'):
+                conteudo()
+
+    # O contêiner é posicionado: o iframe do mapa (absolute inset-0) e o painel ficam relativos a ele.
+    # Painel único: absolute inset-0 relativo à área da mesa = tela cheia atrás do HUD, como o grafo.
+    with ui.element('div').classes('absolute inset-0' if unico else 'relative w-full h-full'):
+        estado["mapa"] = MapaTerritorialNiceGUI(ctx, f"mapa_caso_{m.identificador_caso}_{lado}", ao_mudar_mapa).render(payload)
+        painel()

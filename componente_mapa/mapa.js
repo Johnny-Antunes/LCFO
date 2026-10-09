@@ -8,8 +8,18 @@
  *
  * Ponte com o Python (mesmo protocolo do componente do grafo):
  *   iframe -> pai: streamlit:componentReady; streamlit:setComponentValue {tipo: "mapa_estado"|"mapa_pronto", ...}
- *   pai -> iframe: streamlit:render_url {url} (payload por arquivo); lcfo:mapa_estado {uf, municipio, mes}
+ *   pai -> iframe: streamlit:render_url {url} (payload por arquivo); lcfo:mapa_estado {uf, municipio, mes};
+ *                  lcfo:layout {topo, base, esq, dir} (área coberta por HUD/painéis do app: o canvas
+ *                  ocupa a tela toda, mas a câmera e os controles respeitam essa área)
  * Mudanças vindas do Python não geram mensagem de volta (sem eco).
+ *
+ * Desempenho (medido em Chromium sem GPU, 5.570 municípios): o custo estava em rasterizar ~5.570
+ * preenchimentos por quadro, e o quadro inteiro era refeito a cada movimento do mouse. Agora:
+ *   - os municípios são agrupados por cor em poucos Path2D (um preenchimento por faixa);
+ *   - o desenho é agendado por requestAnimationFrame (no máx. um por quadro);
+ *   - hover/foco/contorno de UF vivem numa segunda camada (canvas #sobre), que é barata;
+ *   - a dica só é refeita quando o município sob o cursor muda.
+ * `?perf=1` mostra o tempo de desenho no canto e expõe window.__lcfoMapa para medição.
  *
  * Interação de câmera/desenho adaptada de open-apuracao-brazil (src/map/ElectionMap.js)
  * Copyright (c) 2026 Bruno Pinheiro — Licença MIT.
@@ -28,9 +38,12 @@ const NOME_UF = {
 const UNIDADES = { estados: 'Estados', municipios: 'Municípios', bolhas: 'Bolhas' };
 const METRICAS = { alerta: 'Alerta', volume: 'Volume', desvio: 'Desvio', taxa: 'Taxa /10 mil' };
 const CAMERA_MS = 480, ARRASTE_MIN = 5, PASSO_ZOOM = 1.55, PLAY_MS = 1100;
-const BOLHA_MAIOR = .045;  // maior bolha = 4,5% da largura do Brasil
+const BOLHA_MAIOR = .045;      // maior bolha = 4,5% da largura do Brasil
+const MAX_ROTULOS_CASO = 14, MAX_ROTULOS_UF = 10;
+const LARGURA_LEGENDA_COMPACTA = 720;   // abaixo disso a legenda nasce recolhida
+const PERF = new URLSearchParams(location.search).get('perf') === '1';
 
-const fmtMes = m => (!m || m === 'caso') ? 'Caso' : `${MESES[+m.slice(5, 7) - 1]}/${m.slice(0, 4)}`;
+const fmtMes = m => (!m || m === 'caso') ? 'Total' : `${MESES[+m.slice(5, 7) - 1]}/${m.slice(0, 4)}`;
 const fmtInt = n => n == null ? '—' : Math.round(n).toLocaleString('pt-BR');
 const fmtPct = n => `${(n * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%`;
 const fmtX = n => n == null ? '—' : `${n.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}×`;
@@ -43,6 +56,10 @@ const S = {
   mes: 0, uf: null, municipio: null, unidade: 'municipios', metrica: 'alerta',
   camera: null, alvo: null, quadro: 0, hover: null, tam: { w: 600, h: 600 },
   toques: new Map(), inter: {}, play: null, serieUF: {}, cache: null,
+  layout: { topo: 0, base: 0, esq: 0, dir: 0 }, alturaTempo: 0, camManual: false,
+  legendaRecolhida: false, legendaManual: false, dicaId: null,
+  rafPendente: false, sujo: false, sujoSobre: false, sujoUI: false,
+  perf: { base: 0, sobre: 0, quadros: 0 },
 };
 
 /* ------------------------------------------------------------------ ponte */
@@ -53,6 +70,7 @@ window.addEventListener('message', ev => {
   const d = ev.data || {};
   if (d.type === 'streamlit:render_url') carregarPayload(d.url);
   else if (d.type === 'lcfo:mapa_estado') aplicarEstado(d, false);
+  else if (d.type === 'lcfo:layout') aplicarLayout(d);
 });
 
 async function carregarPayload(url) {
@@ -67,6 +85,7 @@ function definirPayload(p) {
   S.payload = p;
   if (!mantemMes) S.mes = p.meses.length - 1;
   if (p.modo === 'caso') { S.unidade = 'municipios'; if (!['volume', 'taxa'].includes(S.metrica)) S.metrica = 'volume'; }
+  if (p.layout) definirLayout(p.layout);
   // Série mensal por UF (para o desvio do estado e os totais).
   S.serieUF = {};
   for (const [cod, d] of Object.entries(p.municipios)) {
@@ -77,8 +96,8 @@ function definirPayload(p) {
   S.cache = null;
   montarControles();
   irPara(true);
-  desenhar();
-  atualizarUI();
+  atualizarUI(true);
+  S.sujo = true; desenharTudo();
   enviar({ tipo: 'mapa_pronto' });
 }
 
@@ -92,12 +111,47 @@ function aplicarEstado({ uf = S.uf, municipio = S.municipio?.id || null, mes = S
   if (mudouMes) { S.mes = mes; S.cache = null; }
   if (metrica && METRICAS[metrica] && metrica !== S.metrica) { S.metrica = metrica; S.cache = null; }
   if (unidade && UNIDADES[unidade] && unidade !== S.unidade) { S.unidade = unidade; S.cache = null; }
-  if (mudouLugar) { irPara(false); S.cache = null; }
-  desenhar(); atualizarUI();
+  if (mudouLugar) { S.camManual = false; irPara(false); S.cache = null; }
+  agendar(true); atualizarUI();
   if (emitir) emitirEstado();
 }
 
+/* ------------------------------------------------------------------ layout (área coberta pelo app) */
+function definirLayout(l) {
+  S.layout = { topo: +l.topo || 0, base: +l.base || 0, esq: +l.esq || 0, dir: +l.dir || 0 };
+  const q = $('quadro').style;
+  q.setProperty('--seguro-topo', S.layout.topo + 'px');
+  q.setProperty('--seguro-base', S.layout.base + 'px');
+  q.setProperty('--seguro-esq', S.layout.esq + 'px');
+  q.setProperty('--seguro-dir', S.layout.dir + 'px');
+}
+
+function aplicarLayout(l) {
+  definirLayout(l);
+  medirLinhaTempo();
+  if (S.geo && S.payload) {
+    if (!S.camManual) irPara(false);
+    agendar(true);
+  }
+}
+
+/** Região livre do canvas: abaixo do HUD, ao lado dos painéis e acima da linha do tempo. */
+function areaUtil() {
+  const L = S.layout, W = S.tam.w, H = S.tam.h;
+  const x = L.esq, y = L.topo;
+  const tempo = S.alturaTempo ? S.alturaTempo + 16 : 0;      // linha do tempo + a margem dela até a borda
+  return { x, y, w: Math.max(80, W - L.esq - L.dir), h: Math.max(80, H - L.topo - L.base - tempo) };
+}
+
+function medirLinhaTempo() {
+  const lt = $('linha-tempo');
+  S.alturaTempo = lt.hidden ? 0 : lt.offsetHeight + 8;
+  $('quadro').style.setProperty('--altura-tempo', S.alturaTempo + 'px');
+}
+
 /* ------------------------------------------------------------------ dados do mês */
+const enfase = m => S.uf && m.uf !== S.uf ? .16 : S.municipio && m.id !== S.municipio.id ? .55 : 1;
+
 function dadosDoMes() {
   if (S.cache) return S.cache;
   const p = S.payload, i = S.mes, geo = S.geo;
@@ -121,7 +175,7 @@ function dadosDoMes() {
   const porMun = S.uf || S.unidade !== 'estados';
   const lista = porMun ? [...mun.values()].filter(m => !S.uf || m.uf === S.uf) : Object.values(uf);
   const cortes = S.metrica === 'volume' ? C.quantis(lista.map(x => x.v)) : S.metrica === 'taxa' ? C.quantis(lista.map(x => x.taxa)) : null;
-  S.cache = { mun, uf, porMun, lista, cortes };
+  S.cache = { mun, uf, porMun, lista, cortes, baldes: null, legenda: null, emAlerta: null, bolhas: null };
   return S.cache;
 }
 
@@ -145,8 +199,35 @@ function faixa(reg, ehUf) {
   return { cor: C.BASE, f: 0 };
 }
 
+/**
+ * Municípios agrupados por UF e, dentro dela, por (cor, ênfase): poucos Path2D por UF = poucos
+ * preenchimentos. O agrupamento por UF permite pular UFs fora da tela (um Path2D único do Brasil
+ * inteiro obrigava o navegador a recortar toda a geometria a cada quadro de pan/zoom).
+ */
+function baldesDe(dm) {
+  if (dm.baldes) return dm.baldes;
+  const porUf = new Map();
+  for (const m of S.geo.municipios) {
+    let u = porUf.get(m.uf);
+    if (!u) porUf.set(m.uf, u = { box: [Infinity, Infinity, -Infinity, -Infinity], grupos: new Map() });
+    u.box[0] = Math.min(u.box[0], m.box[0]); u.box[1] = Math.min(u.box[1], m.box[1]);
+    u.box[2] = Math.max(u.box[2], m.box[2]); u.box[3] = Math.max(u.box[3], m.box[3]);   // inclui Noronha (a caixa de UF da câmera não)
+    const cor = faixa(dm.mun.get(m.id)).cor, alpha = enfase(m), chave = cor + alpha;
+    let g = u.grupos.get(chave);
+    if (!g) u.grupos.set(chave, g = { cor, alpha, path: new Path2D() });
+    g.path.addPath(m.path);
+  }
+  return (dm.baldes = [...porUf.values()].map(u => ({ box: u.box, grupos: [...u.grupos.values()] })));
+}
+
+function emAlertaDe(dm) {
+  return dm.emAlerta ||= [...dm.mun.values()].filter(r => r.bits).sort((a, b) => C.severidade(a.bits) - C.severidade(b.bits));
+}
+
 function faixasDaLegenda() {
-  const { lista, cortes, porMun } = dadosDoMes();
+  const dm = dadosDoMes();
+  if (dm.legenda) return dm.legenda;
+  const { lista, cortes, porMun } = dm;
   const fmt = S.metrica === 'taxa' ? (v => v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })) : fmtInt;
   let def;
   if (S.metrica === 'alerta') def = porMun
@@ -166,14 +247,15 @@ function faixasDaLegenda() {
     const { f } = faixa(x, !porMun);
     if (f >= 0 && out[f]) { out[f].n++; out[f].v += x.v; }
   }
-  return out.map(b => ({ ...b, parcela: b.v / tot }));
+  return (dm.legenda = out.map(b => ({ ...b, parcela: b.v / tot })));
 }
 
 /* ------------------------------------------------------------------ câmera */
 function irPara(instantaneo) {
+  S.camManual = false;
   const caixa = S.payload?.modo === 'caso' && !S.uf && !S.municipio ? caixaDoCaso() : null;
-  S.alvo = cameraPara(S.geo, { uf: S.uf, municipio: S.municipio, caixa }, S.tam.w, S.tam.h);
-  if (instantaneo || !S.camera) { S.camera = { ...S.alvo }; return; }
+  S.alvo = cameraPara(S.geo, { uf: S.uf, municipio: S.municipio, caixa }, S.tam.w, S.tam.h, areaUtil());
+  if (instantaneo || !S.camera) { S.camera = { ...S.alvo }; agendar(true); return; }
   animar();
 }
 
@@ -189,6 +271,7 @@ function caixaDoCaso() {
 
 function animar() {
   cancelAnimationFrame(S.quadro);
+  limparHover();
   const de = { ...S.camera }, para = { ...S.alvo }, t0 = performance.now();
   const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
   // Interpola o centro (coordenadas do mapa) e o zoom em escala geométrica: num voo
@@ -201,21 +284,40 @@ function animar() {
     const t = reduzido ? 1 : Math.max(0, Math.min(1, (agora - t0) / CAMERA_MS)), e = 1 - (1 - t) ** 4;
     const k = de.k * (para.k / de.k) ** e, cx = c0[0] + (c1[0] - c0[0]) * e, cy = c0[1] + (c1[1] - c0[1]) * e;
     S.camera = t >= 1 ? { ...para } : { k, x: w / 2 - cx * k, y: h / 2 - cy * k };
-    desenhar(); posicionarRotulos();
+    S.sujo = true; desenharTudo();
     if (t < 1) S.quadro = requestAnimationFrame(tick);
   };
   S.quadro = requestAnimationFrame(tick);
 }
 
 function zoom(fator, ancora = [S.tam.w / 2, S.tam.h / 2], suave = true) {
-  const v = S.camera, base = cameraPara(S.geo, { uf: S.uf, municipio: S.municipio }, S.tam.w, S.tam.h);
+  S.camManual = true;
+  limparHover();
+  const v = S.camera, base = cameraPara(S.geo, { uf: S.uf, municipio: S.municipio }, S.tam.w, S.tam.h, areaUtil());
   const k = Math.max(base.k * .5, Math.min(base.k * 40, v.k * fator));
   S.alvo = { k, x: ancora[0] - (ancora[0] - v.x) * (k / v.k), y: ancora[1] - (ancora[1] - v.y) * (k / v.k) };
-  if (suave) animar(); else { S.camera = { ...S.alvo }; desenhar(); posicionarRotulos(); }
+  if (suave) animar(); else moverCamera({ ...S.alvo });
 }
 
 /* ------------------------------------------------------------------ desenho */
-const canvas = $('mapa');
+const canvas = $('mapa'), sobre = $('sobre');
+
+/**
+ * Pan/zoom por gesto: em vez de rasterizar o Brasil inteiro a cada quadro, a imagem já desenhada é
+ * deslocada/escalada por CSS (só composição) e o desenho nítido é refeito quando o gesto para.
+ * Se a câmera se afastar demais da imagem pronta (zoom > ~2×), redesenha de verdade.
+ */
+function moverCamera(nova) {
+  S.camera = nova; S.camManual = true; limparHover();
+  const b = S.camBase;
+  if (!b) { agendar(true); return; }
+  const f = nova.k / b.k;
+  if (f > 2.2 || f < .45) { agendar(true); return; }
+  canvas.style.transformOrigin = '0 0';
+  canvas.style.transform = `translate(${nova.x - b.x * f}px, ${nova.y - b.y * f}px) scale(${f})`;
+  clearTimeout(S.tReraster);
+  S.tReraster = setTimeout(() => agendar(true), 130);
+}
 const ctxTeste = document.createElement('canvas').getContext('2d');
 
 /** Ponto para o marcador: o centroide, ou — em municípios côncavos, onde ele cai
@@ -233,32 +335,64 @@ function ancora(m) {
   return (m.ancora = melhor);
 }
 
-function desenhar() {
+/** Agenda o redesenho para o próximo quadro (no máx. um por quadro, qualquer que seja o nº de eventos). */
+function agendar(base = false) {
+  if (base) S.sujo = true; else S.sujoSobre = true;
+  if (S.rafPendente) return;
+  S.rafPendente = true;
+  requestAnimationFrame(() => {
+    S.rafPendente = false;
+    if (S.sujoUI) { S.sujoUI = false; atualizarUI(true); }
+    if (S.sujo || S.sujoSobre) desenharTudo();
+  });
+}
+
+function prepararCanvas() {
+  const dpr = Math.min(devicePixelRatio || 1, 2), { w, h } = S.tam;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+  return dpr;
+}
+
+function desenharTudo() {
   if (!S.geo || !S.camera || !S.payload) return;
-  const ctx = canvas.getContext('2d'), dpr = Math.min(devicePixelRatio || 1, 2), { w, h } = S.tam;
-  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+  const t0 = performance.now();
+  if (S.sujo || !S.baseDesenhada) { desenharBase(); S.sujo = false; S.baseDesenhada = true; if (S.hover) S.sujoSobre = true; }
+  const t1 = performance.now();
+  if (S.sujoSobre) { desenharSobre(); S.sujoSobre = false; }
+  if (PERF) {
+    S.perf.base = S.perf.base * .8 + (t1 - t0) * .2; S.perf.sobre = S.perf.sobre * .8 + (performance.now() - t1) * .2; S.perf.quadros++;
+    $('perf').textContent = `base ${S.perf.base.toFixed(1)} ms · sobre ${S.perf.sobre.toFixed(1)} ms · ${S.perf.quadros} quadros`;
   }
+}
+
+/** Some com o hover (e a dica) enquanto a câmera se mexe: assim a camada de cima não precisa acompanhar cada quadro. */
+function limparHover() {
+  if (S.hover) { S.hover = null; S.sujoSobre = true; }
+  esconderDica();
+}
+
+function desenharBase() {
+  const ctx = canvas.getContext('2d'), dpr = prepararCanvas(), { w, h } = S.tam;
   const { k, x, y } = S.camera, geo = S.geo, dm = dadosDoMes();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
   ctx.translate(x, y); ctx.scale(k, k);
   ctx.lineJoin = 'round';
   const visivel = m => !(m.box[2] * k + x < 0 || m.box[0] * k + x > w || m.box[3] * k + y < 0 || m.box[1] * k + y > h);
-  const enfase = m => S.uf && m.uf !== S.uf ? .16 : S.municipio && m.id !== S.municipio.id ? .55 : 1;
 
   if (!dm.porMun) {
     for (const e of Object.values(geo.ufs)) { ctx.fillStyle = faixa(dm.uf[e.uf], true).cor; ctx.fill(e.fill); }
   } else if (S.unidade === 'bolhas' && S.payload.modo !== 'caso') {
     ctx.fillStyle = C.VAZIO;
     for (const e of Object.values(geo.ufs)) { ctx.globalAlpha = S.uf && e.uf !== S.uf ? .4 : 1; ctx.fill(e.fill); }
-    const maxV = Math.max(1, ...[...dm.mun.values()].map(r => r.v));
+    const bolhas = dm.bolhas ||= [...dm.mun.values()].filter(r => r.v).sort((a, b) => b.v - a.v);
+    const maxV = Math.max(1, bolhas[0]?.v || 1);
     const escala = BOLHA_MAIOR * (geo.box[2] - geo.box[0]) / Math.sqrt(maxV);
     const amortecer = Math.sqrt(k / cameraPara(geo, {}, w, h).k);
     ctx.strokeStyle = C.FUNDO; ctx.lineWidth = .6 / k;
-    for (const r of [...dm.mun.values()].sort((a, b) => b.v - a.v)) {
+    for (const r of bolhas) {
       const m = geo.porId.get(r.id);
-      if (!r.v || !visivel(m)) continue;
+      if (!visivel(m)) continue;
       ctx.globalAlpha = enfase(m) * .9;
       ctx.fillStyle = faixa(r).cor;
       ctx.beginPath();
@@ -266,11 +400,9 @@ function desenhar() {
       ctx.fill(); ctx.stroke();
     }
   } else {
-    for (const m of geo.municipios) {
-      if (!visivel(m)) continue;
-      ctx.globalAlpha = enfase(m);
-      ctx.fillStyle = faixa(dm.mun.get(m.id)).cor;
-      ctx.fill(m.path);
+    for (const u of baldesDe(dm)) {
+      if (u.box[2] * k + x < 0 || u.box[0] * k + x > w || u.box[3] * k + y < 0 || u.box[1] * k + y > h) continue;   // UF fora da tela
+      for (const g of u.grupos) { ctx.globalAlpha = g.alpha; ctx.fillStyle = g.cor; ctx.fill(g.path); }
     }
     if (S.uf || S.payload.modo === 'caso') {
       ctx.globalAlpha = 1; ctx.strokeStyle = 'rgba(18,18,20,.55)'; ctx.lineWidth = .5 / k;
@@ -285,14 +417,13 @@ function desenhar() {
   // Watchlist: contorno âmbar nos municípios em watchlist com alerta no mês.
   if (dm.porMun && S.payload.modo === 'radar') {
     ctx.strokeStyle = C.COR.ambar; ctx.lineWidth = 1.2 / k;
-    for (const r of dm.mun.values()) if (r.bits & 8) { const m = geo.porId.get(r.id); if (visivel(m)) ctx.stroke(m.path); }
+    for (const r of emAlertaDe(dm)) if (r.bits & 8) { const m = geo.porId.get(r.id); if (visivel(m)) ctx.stroke(m.path); }
   }
   // Área engana: um município pequeno em alerta some no mapa nacional. Todo município
   // em alerta ganha um marcador no centroide, do mesmo tamanho na tela.
   if (dm.porMun && S.metrica === 'alerta' && S.unidade !== 'bolhas' && S.payload.modo === 'radar') {
     const raio = (S.uf ? 4 : 5) / k;
-    const emAlerta = [...dm.mun.values()].filter(r => r.bits).sort((a, b) => C.severidade(a.bits) - C.severidade(b.bits));
-    for (const r of emAlerta) {
+    for (const r of emAlertaDe(dm)) {
       const m = geo.porId.get(r.id);
       if (!visivel(m)) continue;
       ctx.globalAlpha = enfase(m);
@@ -302,6 +433,7 @@ function desenhar() {
     }
     ctx.globalAlpha = 1;
   }
+  ctx.globalAlpha = 1;
   if (S.uf) { ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 1.4 / k; ctx.stroke(geo.ufs[S.uf].contorno); }
   if (S.municipio) {
     ctx.save();
@@ -309,11 +441,64 @@ function desenhar() {
     ctx.strokeStyle = C.COR.foco; ctx.lineWidth = 2.2 / k; ctx.stroke(S.municipio.path);
     ctx.restore();
   }
-  if (S.hover && !S.inter.arrastando) {
-    ctx.strokeStyle = 'rgba(255,115,0,.95)'; ctx.lineWidth = 1.5 / k;
-    if (S.hover.mun && (S.uf || dm.porMun)) ctx.stroke(S.hover.mun.path);
-    else if (S.hover.uf) ctx.stroke(geo.ufs[S.hover.uf].contorno);
+  S.camBase = { ...S.camera };
+  canvas.style.transform = '';
+  // Rótulos em coordenadas de tela, no próprio canvas: <span> sobre o canvas custava ~40 ms/quadro
+  // em pintura/composição (uma camada por rótulo, com text-shadow).
+  ctx.setTransform(1, 0, 0, 1, 0, 0);       // sprites já vêm em pixels do dispositivo
+  desenharRotulos(ctx, dpr);
+}
+
+const SPRITES = new Map();
+/** Cada rótulo (texto + estilo) é desenhado uma vez num canvas pequeno; depois é só drawImage. */
+function spriteDe(texto, tipo, dpr) {
+  const chave = `${tipo}|${dpr}|${texto}`;
+  let sp = SPRITES.get(chave);
+  if (sp) return sp;
+  const fonte = tipo === 'forte' ? '600 12px "Segoe UI", sans-serif' : tipo === 'uf' ? '600 10px "Segoe UI", sans-serif' : '600 11px "Segoe UI", sans-serif';
+  const m = ctxTeste; m.font = fonte;
+  const w = Math.ceil(m.measureText(texto).width) + 10, h = 20;
+  const c = document.createElement('canvas'); c.width = Math.ceil(w * dpr); c.height = h * dpr;
+  const g = c.getContext('2d'); g.scale(dpr, dpr);
+  g.font = fonte; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.lineWidth = 3.2; g.strokeStyle = 'rgba(18,18,20,.92)'; g.strokeText(texto, w / 2, h / 2);
+  g.fillStyle = tipo === 'forte' ? '#FFFFFF' : tipo === 'uf' ? C.TINTA_2 : '#E4E4E7'; g.fillText(texto, w / 2, h / 2);
+  if (SPRITES.size > 600) SPRITES.clear();
+  SPRITES.set(chave, sp = { c, w, h });
+  return sp;
+}
+
+function desenharRotulos(ctx, dpr) {
+  for (const o of rotulosDaVista()) {
+    const sp = spriteDe(o.texto, o.forte ? 'forte' : o.uf ? 'uf' : 'normal', dpr);
+    ctx.drawImage(sp.c, Math.round((o.x - sp.w / 2) * dpr), Math.round((o.y - sp.h / 2) * dpr), sp.c.width, sp.c.height);
   }
+}
+
+/** Camada de cima: só o hover. É a única parte que muda a cada movimento do mouse. */
+function desenharSobre() {
+  const hv = S.hover;
+  if (!hv || S.inter.arrastando) { sobre.hidden = true; return; }
+  const { k, x, y } = S.camera, geo = S.geo, dm = dadosDoMes(), { w, h } = S.tam, dpr = Math.min(devicePixelRatio || 1, 2);
+  let alvo = null, box = null;
+  if (hv.mun && (S.uf || dm.porMun)) { alvo = hv.mun.path; box = hv.mun.box; }
+  else if (hv.uf) { alvo = geo.ufs[hv.uf].contorno; box = geo.ufs[hv.uf].box; }
+  if (!alvo) { sobre.hidden = true; return; }
+  // O canvas só cobre a caixa do alvo (+ margem): cobrir a janela inteira obrigava o navegador a
+  // recompor uma camada do tamanho da tela a cada quadro (~10 ms em renderização por software).
+  const pad = 4;
+  const x0 = Math.max(0, Math.floor(box[0] * k + x - pad)), y0 = Math.max(0, Math.floor(box[1] * k + y - pad));
+  const x1 = Math.min(w, Math.ceil(box[2] * k + x + pad)), y1 = Math.min(h, Math.ceil(box[3] * k + y + pad));
+  if (x1 <= x0 || y1 <= y0) { sobre.hidden = true; return; }
+  sobre.hidden = false;
+  sobre.style.left = x0 + 'px'; sobre.style.top = y0 + 'px'; sobre.style.width = (x1 - x0) + 'px'; sobre.style.height = (y1 - y0) + 'px';
+  sobre.width = Math.round((x1 - x0) * dpr); sobre.height = Math.round((y1 - y0) * dpr);
+  const ctx = sobre.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, -x0 * dpr, -y0 * dpr);
+  ctx.translate(x, y); ctx.scale(k, k);
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(255,115,0,.95)'; ctx.lineWidth = 1.5 / k;
+  ctx.stroke(alvo);
 }
 
 /* ------------------------------------------------------------------ teste de clique */
@@ -321,18 +506,15 @@ function posicao(ev) { const b = canvas.getBoundingClientRect(); return [ev.clie
 
 function acertar(ev) {
   const [sx, sy] = posicao(ev), c = S.camera, x = (sx - c.x) / c.k, y = (sy - c.y) / c.k;
-  const ctx = canvas.getContext('2d');
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
-  try {
-    const candidatos = S.uf ? S.geo.ufs[S.uf].municipios : S.geo.municipios;
-    for (const m of candidatos) {
-      if (x >= m.box[0] && x <= m.box[2] && y >= m.box[1] && y <= m.box[3] && ctx.isPointInPath(m.path, x, y)) return { uf: m.uf, mun: m, sx, sy };
-    }
-    if (S.uf) for (const m of S.geo.municipios) {     // clique fora da UF aberta: troca de UF
-      if (m.uf !== S.uf && x >= m.box[0] && x <= m.box[2] && y >= m.box[1] && y <= m.box[3] && ctx.isPointInPath(m.path, x, y)) return { uf: m.uf, mun: m, sx, sy, outraUf: true };
-    }
-    return null;
-  } finally { ctx.restore(); }
+  const ctx = ctxTeste;
+  const candidatos = S.uf ? S.geo.ufs[S.uf].municipios : S.geo.municipios;
+  for (const m of candidatos) {
+    if (x >= m.box[0] && x <= m.box[2] && y >= m.box[1] && y <= m.box[3] && ctx.isPointInPath(m.path, x, y)) return { uf: m.uf, mun: m, sx, sy };
+  }
+  if (S.uf) for (const m of S.geo.municipios) {     // clique fora da UF aberta: troca de UF
+    if (m.uf !== S.uf && x >= m.box[0] && x <= m.box[2] && y >= m.box[1] && y <= m.box[3] && ctx.isPointInPath(m.path, x, y)) return { uf: m.uf, mun: m, sx, sy, outraUf: true };
+  }
+  return null;
 }
 
 canvas.addEventListener('pointerdown', ev => {
@@ -341,7 +523,7 @@ canvas.addEventListener('pointerdown', ev => {
   S.toques.set(ev.pointerId, p);
   S.inter = { inicio: p, anterior: p, arrastando: false };
   if (S.toques.size === 2) S.inter.pinca = Math.hypot(...(() => { const [a, b] = [...S.toques.values()]; return [a[0] - b[0], a[1] - b[1]]; })());
-  canvas.setPointerCapture(ev.pointerId);
+  try { canvas.setPointerCapture(ev.pointerId); } catch { /* ponteiro sintético ou já liberado */ }
 });
 canvas.addEventListener('pointermove', ev => {
   const p = posicao(ev), it = S.inter;
@@ -355,12 +537,12 @@ canvas.addEventListener('pointermove', ev => {
     if (it.inicio && Math.hypot(p[0] - it.inicio[0], p[1] - it.inicio[1]) > ARRASTE_MIN) it.arrastando = true;
     if (it.arrastando) {
       cancelAnimationFrame(S.quadro);
-      S.camera = { ...S.camera, x: S.camera.x + p[0] - it.anterior[0], y: S.camera.y + p[1] - it.anterior[1] };
+      moverCamera({ ...S.camera, x: S.camera.x + p[0] - it.anterior[0], y: S.camera.y + p[1] - it.anterior[1] });
       it.anterior = p; canvas.classList.add('arrastando');
-      desenhar(); posicionarRotulos(); return;
+      return;
     }
   }
-  if (ev.pointerType === 'mouse') { S.hover = acertar(ev); desenhar(); mostrarDica(); }
+  if (ev.pointerType === 'mouse') atualizarHover(acertar(ev));
 });
 canvas.addEventListener('pointerup', ev => {
   const arrastou = S.inter.arrastando;
@@ -376,8 +558,16 @@ canvas.addEventListener('pointerup', ev => {
   S.inter = S.toques.size ? { ...S.inter, arrastando: true, anterior: [...S.toques.values()][0] } : {};
 });
 canvas.addEventListener('pointercancel', () => { S.toques.clear(); S.inter = {}; });
-canvas.addEventListener('pointerleave', () => { S.hover = null; desenhar(); mostrarDica(); });
+canvas.addEventListener('pointerleave', () => atualizarHover(null));
 canvas.addEventListener('wheel', ev => { ev.preventDefault(); zoom(Math.exp(-ev.deltaY * .0015), posicao(ev), false); }, { passive: false });
+
+/** Hover: a camada de cima só é refeita (e a dica só reescrita) quando o alvo sob o cursor muda. */
+function atualizarHover(h) {
+  const id = h ? (h.mun?.id || h.uf) : null, antes = S.hover ? (S.hover.mun?.id || S.hover.uf) : null;
+  S.hover = h;
+  if (id !== antes) { agendar(false); mostrarDica(true); }
+  else if (h) posicionarDica(h.sx, h.sy);
+}
 
 function subir() {
   if (S.municipio) aplicarEstado({ uf: S.uf, municipio: null }, true);
@@ -389,12 +579,17 @@ function segmentado(id, opcoes, valor, aoMudar) {
   const caixa = $(id); caixa.innerHTML = '';
   for (const [chave, rotulo] of Object.entries(opcoes)) {
     const b = document.createElement('button');
-    b.textContent = rotulo; b.setAttribute('aria-pressed', String(chave === valor));
+    b.textContent = rotulo; b.dataset.chave = chave; b.setAttribute('aria-pressed', String(chave === valor));
     b.onclick = () => aoMudar(chave);
     caixa.appendChild(b);
   }
 }
 
+function marcarSegmentado(id, valor) {
+  for (const b of $(id).children) b.setAttribute('aria-pressed', String(b.dataset.chave === valor));
+}
+
+/** Constrói os controles uma vez por payload (antes eram refeitos a cada tick do slider). */
 function montarControles() {
   const caso = S.payload.modo === 'caso';
   $('unidades').hidden = caso;
@@ -409,13 +604,15 @@ function montarControles() {
   for (let i = +r.min; i <= +r.max; i++) {
     const s = document.createElement('span'); s.textContent = MESES[+p.meses[i].slice(5, 7) - 1] || ''; marcas.appendChild(s);
   }
+  medirLinhaTempo();
 }
 
-function atualizarUI() {
+/** Atualiza só o que mudou: estados dos botões, rótulo do mês, migalhas e legenda. */
+function atualizarUI(agora = false) {
   if (!S.payload) return;
+  if (!agora) { S.sujoUI = true; agendar(false); return; }
   const caso = S.payload.modo === 'caso';
-  segmentado('unidades', UNIDADES, S.unidade, u => aplicarEstado({ unidade: u }, true));
-  segmentado('metricas', caso ? { volume: METRICAS.volume, taxa: METRICAS.taxa } : METRICAS, S.metrica, m => aplicarEstado({ metrica: m }, true));
+  marcarSegmentado('unidades', S.unidade); marcarSegmentado('metricas', S.metrica);
   $('mes').value = S.mes;
   $('mes-rotulo').textContent = fmtMes(S.payload.meses[S.mes]);
 
@@ -430,12 +627,25 @@ function atualizarUI() {
     migalhas.appendChild(b);
   });
   $('voltar').hidden = !S.uf;
+  montarLegenda(caso);
+  if (S.hover) mostrarDica(true);
+}
 
-  const leg = $('legenda'); leg.innerHTML = '';
+function montarLegenda(caso) {
+  const leg = $('legenda'), dm = dadosDoMes();
+  const recolhida = S.legendaManual ? S.legendaRecolhida : S.tam.w < LARGURA_LEGENDA_COMPACTA;
+  leg.classList.toggle('recolhida', recolhida);
+  leg.innerHTML = '';
+  const cab = document.createElement('div'); cab.className = 'legenda-cab';
   const titulo = document.createElement('div'); titulo.className = 'legenda-titulo';
-  const dm = dadosDoMes();
-  titulo.textContent = `${METRICAS[S.metrica]} · ${dm.porMun ? 'municípios' : 'estados'}${caso ? '' : ' · ' + fmtMes(S.payload.meses[S.mes])}`;
-  leg.appendChild(titulo);
+  const comMes = !caso || S.payload.meses.length > 1;
+  titulo.textContent = `${METRICAS[S.metrica]} · ${dm.porMun ? 'municípios' : 'estados'}${comMes ? ' · ' + fmtMes(S.payload.meses[S.mes]) : ''}`;
+  const alternar = document.createElement('button');
+  alternar.className = 'legenda-alternar'; alternar.textContent = recolhida ? '▸' : '▾';
+  alternar.title = recolhida ? 'Mostrar a legenda' : 'Recolher a legenda'; alternar.setAttribute('aria-expanded', String(!recolhida));
+  alternar.onclick = () => { S.legendaManual = true; S.legendaRecolhida = !recolhida; montarLegenda(caso); };
+  cab.append(titulo, alternar); leg.appendChild(cab);
+  if (recolhida) return;
   for (const f of faixasDaLegenda()) {
     const l = document.createElement('div'); l.className = 'legenda-linha';
     l.innerHTML = `<i style="background:${f.cor}"></i><span>${f.rotulo}</span><b>${fmtInt(f.n)}</b><em>${fmtPct(f.parcela)}</em>`;
@@ -444,51 +654,73 @@ function atualizarUI() {
   const rod = document.createElement('div'); rod.className = 'legenda-rodape';
   rod.textContent = `${fmtPct(S.payload.pct_mapeado ?? 1)} dos acionamentos mapeados · ${S.payload.fonte || 'IBGE'}`;
   leg.appendChild(rod);
-  posicionarRotulos();
 }
 
-function posicionarRotulos() {
-  const caixa = $('rotulos');
-  if (S.uf || !S.camera || !S.geo) { caixa.innerHTML = ''; return; }
-  if (!caixa.childElementCount) {
-    for (const e of Object.values(S.geo.ufs)) {
-      const s = document.createElement('span'); s.dataset.uf = e.uf; s.textContent = e.uf; caixa.appendChild(s);
-    }
-  }
-  const c = S.camera;
-  for (const s of caixa.children) {
-    const e = S.geo.ufs[s.dataset.uf];
-    s.style.left = e.centro[0] * c.k + c.x + 'px'; s.style.top = e.centro[1] * c.k + c.y + 'px';
-  }
-}
-
-function mostrarDica() {
-  const dica = $('dica'), hv = S.hover;
-  if (!hv || S.inter.arrastando) { dica.hidden = true; return; }
-  const dm = dadosDoMes(), caso = S.payload.modo === 'caso';
-  let html;
-  if (dm.porMun || S.uf) {
-    const r = dm.mun.get(hv.mun.id);
-    const alertas = r && r.bits ? S.payload.alertas.filter(a => r.bits & a.bit).map(a => `<li>${a.rotulo}</li>`).join('') : '';
-    html = `<strong>${hv.mun.nome} / ${hv.mun.uf}</strong><small>IBGE ${hv.mun.id} · ${fmtInt(hv.mun.populacao)} hab.</small>`
-      + `<span>${caso ? 'Acionamentos do caso' : 'Acionamentos no mês'}: <b>${fmtInt(r?.v || 0)}</b></span>`
-      + (!caso && r?.media ? `<span>Média histórica: ${fmtInt(r.media)} · desvio ${fmtDesvio(r.razao, r.media)}</span>` : '')
-      + (S.metrica === 'taxa' && r ? `<span>Taxa: ${r.taxa.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} /10 mil hab.</span>` : '')
-      + (alertas ? `<ul>${alertas}</ul>` : '');
+/** Rótulos de texto sobre o mapa: UFs no Brasil; municípios do caso; municípios em alerta numa UF. */
+function rotulosDaVista() {
+  const p = S.payload, c = S.camera, dm = dadosDoMes(), out = [];
+  const aMapa = (m, texto, forte) => { const [ax, ay] = ancora(m); out.push({ x: ax * c.k + c.x, y: ay * c.k + c.y, texto, forte }); };
+  if (p.modo === 'caso') {
+    const regs = [...dm.mun.values()].filter(r => r.v).sort((a, b) => b.v - a.v);
+    const foco = S.municipio?.id;
+    for (const r of regs.slice(0, MAX_ROTULOS_CASO)) aMapa(S.geo.porId.get(r.id), `${r.nome} · ${fmtInt(r.v)}`, r.id === foco);
+    if (foco && !out.some(o => o.forte)) { const r = dm.mun.get(foco); if (r) aMapa(S.municipio, `${r.nome} · ${fmtInt(r.v)}`, true); }
+  } else if (!S.uf) {
+    for (const e of Object.values(S.geo.ufs)) out.push({ x: e.centro[0] * c.k + c.x, y: e.centro[1] * c.k + c.y, texto: e.uf, forte: false, uf: true });
   } else {
-    const e = dm.uf[hv.uf];
-    html = `<strong>${NOME_UF[hv.uf] || hv.uf}</strong>`
-      + `<span>Acionamentos no mês: <b>${fmtInt(e?.v || 0)}</b></span>`
-      + (e?.media ? `<span>Média histórica: ${fmtInt(e.media)} · desvio ${fmtX(e.razao)}</span>` : '')
-      + `<span>Municípios em alerta: <b>${fmtInt(e?.nAlerta || 0)}</b></span>`;
+    for (const r of emAlertaDe(dm).filter(r => r.uf === S.uf).slice(-MAX_ROTULOS_UF).reverse()) aMapa(S.geo.porId.get(r.id), r.nome, r.id === S.municipio?.id);
   }
-  dica.innerHTML = html; dica.hidden = false;
-  dica.style.left = Math.max(8, Math.min(S.tam.w - 250, hv.sx + 14)) + 'px';
-  dica.style.top = Math.max(8, Math.min(S.tam.h - dica.offsetHeight - 8, hv.sy - 20)) + 'px';
+  // Sem sobreposição: o que tem prioridade (vem primeiro) fica; o que colidir some.
+  const { w, h } = S.tam, L = S.layout, caixas = [], vis = [];
+  for (const o of out) {
+    if (o.x < L.esq || o.x > w - L.dir || o.y < L.topo || o.y > h - L.base) continue;
+    const lw = o.texto.length * 6 + 10, lh = 14, r = [o.x - lw / 2, o.y - lh / 2, o.x + lw / 2, o.y + lh / 2];
+    if (!o.forte && caixas.some(b => r[0] < b[2] && r[2] > b[0] && r[1] < b[3] && r[3] > b[1])) continue;
+    caixas.push(r); vis.push(o);
+  }
+  return vis;
 }
+
+function mostrarDica(reescrever) {
+  const dica = $('dica'), hv = S.hover;
+  if (!hv || S.inter.arrastando) { esconderDica(); return; }
+  const dm = dadosDoMes(), caso = S.payload.modo === 'caso';
+  if (reescrever || S.dicaId !== (hv.mun?.id || hv.uf)) {
+    let html;
+    if (dm.porMun || S.uf) {
+      const r = dm.mun.get(hv.mun.id);
+      const alertas = r && r.bits ? S.payload.alertas.filter(a => r.bits & a.bit).map(a => `<li>${a.rotulo}</li>`).join('') : '';
+      html = `<strong>${hv.mun.nome} / ${hv.mun.uf}</strong><small>IBGE ${hv.mun.id} · ${fmtInt(hv.mun.populacao)} hab.</small>`
+        + `<span>${caso ? 'Acionamentos do caso' : 'Acionamentos no mês'}: <b>${fmtInt(r?.v || 0)}</b></span>`
+        + (!caso && r?.media ? `<span>Média histórica: ${fmtInt(r.media)} · desvio ${fmtDesvio(r.razao, r.media)}</span>` : '')
+        + (S.metrica === 'taxa' && r ? `<span>Taxa: ${r.taxa.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} /10 mil hab.</span>` : '')
+        + (alertas ? `<ul>${alertas}</ul>` : '');
+    } else {
+      const e = dm.uf[hv.uf];
+      html = `<strong>${NOME_UF[hv.uf] || hv.uf}</strong>`
+        + `<span>Acionamentos no mês: <b>${fmtInt(e?.v || 0)}</b></span>`
+        + (e?.media ? `<span>Média histórica: ${fmtInt(e.media)} · desvio ${fmtX(e.razao)}</span>` : '')
+        + `<span>Municípios em alerta: <b>${fmtInt(e?.nAlerta || 0)}</b></span>`;
+    }
+    dica.innerHTML = html; S.dicaId = hv.mun?.id || hv.uf;
+    S.dicaAltura = null;
+  }
+  dica.hidden = false;
+  posicionarDica(hv.sx, hv.sy);
+}
+
+function posicionarDica(sx, sy) {
+  const dica = $('dica');
+  if (dica.hidden) return;
+  S.dicaAltura ??= dica.offsetHeight;      // mede uma vez por conteúdo, não a cada movimento do mouse
+  const x = Math.max(8, Math.min(S.tam.w - 250, sx + 14)), y = Math.max(8, Math.min(S.tam.h - S.dicaAltura - 8, sy - 20));
+  dica.style.transform = `translate(${x}px, ${y}px)`;
+}
+
+function esconderDica() { $('dica').hidden = true; S.dicaId = null; }
 
 /* ------------------------------------------------------------------ linha do tempo */
-$('mes').addEventListener('input', ev => { S.mes = +ev.target.value; S.cache = null; desenhar(); atualizarUI(); mostrarDica(); });
+$('mes').addEventListener('input', ev => { S.mes = +ev.target.value; S.cache = null; agendar(true); atualizarUI(); });
 $('mes').addEventListener('change', () => emitirEstado());
 $('play').addEventListener('click', () => {
   if (S.play) { pararPlay(); return; }
@@ -497,9 +729,9 @@ $('play').addEventListener('click', () => {
   $('play').setAttribute('aria-pressed', 'true'); $('play').textContent = '❚❚';
   S.play = setInterval(() => {
     if (S.mes >= +r.max) { pararPlay(); return; }
-    S.mes++; S.cache = null; desenhar(); atualizarUI();
+    S.mes++; S.cache = null; agendar(true); atualizarUI();
   }, PLAY_MS);
-  S.cache = null; desenhar(); atualizarUI();
+  S.cache = null; agendar(true); atualizarUI();
 });
 function pararPlay() {
   clearInterval(S.play); S.play = null;
@@ -553,16 +785,17 @@ $('voltar').onclick = subir;
 $('abrir-busca').onclick = abrirBusca;
 $('exportar').onclick = exportarPNG;
 
-/** PNG com o mapa, título e legenda (tudo desenhado num canvas novo). */
+/** PNG com o mapa, título, rótulos e legenda (tudo desenhado num canvas novo). */
 function exportarPNG() {
+  S.sujo = true; desenharTudo();            // garante a imagem nítida (o gesto pode ter deixado só um transform CSS)
   const dpr = canvas.width / S.tam.w, faixas = faixasDaLegenda();
   const out = document.createElement('canvas');
   out.width = canvas.width; out.height = canvas.height;
   const ctx = out.getContext('2d');
   ctx.fillStyle = C.FUNDO; ctx.fillRect(0, 0, out.width, out.height);
-  ctx.drawImage(canvas, 0, 0);
+  ctx.drawImage(canvas, 0, 0);          // a base já inclui contornos e rótulos
   ctx.scale(dpr, dpr);
-  const lugar = [S.municipio?.nome, S.uf && (NOME_UF[S.uf] || S.uf), 'Brasil'].filter(Boolean)[0];
+  const lugar = [S.municipio?.nome, S.uf && (NOME_UF[S.uf] || S.uf), S.payload.modo === 'caso' ? 'mapa do caso' : 'Brasil'].filter(Boolean)[0];
   ctx.fillStyle = '#EDEDED'; ctx.font = '600 15px Segoe UI, sans-serif';
   ctx.fillText(`LCFO · Radar territorial — ${lugar}`, 16, 26);
   ctx.fillStyle = '#A1A1AA'; ctx.font = '12px Segoe UI, sans-serif';
@@ -593,10 +826,16 @@ new ResizeObserver(entradas => {
   const { width, height } = entradas[0].contentRect;
   if (!width || !height) return;
   S.tam = { w: width, h: height };
-  if (S.geo && S.payload) { irPara(true); desenhar(); posicionarRotulos(); }
+  medirLinhaTempo();
+  if (S.geo && S.payload) {
+    if (S.camManual) { S.sujo = true; } else irPara(true);
+    if (!S.legendaManual) atualizarUI(true);
+    agendar(true);
+  }
 }).observe($('quadro'));
 
 (async () => {
+  if (PERF) { $('perf').hidden = false; window.__lcfoMapa = { S, desenharTudo, dadosDoMes }; }
   try {
     const r = await fetch('data/brasil.topo.json');
     if (!r.ok) throw new Error(`malha não encontrada (HTTP ${r.status})`);
@@ -608,11 +847,13 @@ new ResizeObserver(entradas => {
   parent.postMessage({ isStreamlitMessage: true, type: 'streamlit:componentReady', apiVersion: 1 }, '*');
   if (S.urlPendente) carregarPayload(S.urlPendente);
   // Página aberta direto (sem o app): ?payload=URL para testar o componente isolado.
-  // Também aceita ?uf=SP&mun=3547809&metrica=volume&unidade=bolhas para abrir num estado específico.
+  // Também aceita ?uf=SP&mun=3547809&metrica=volume&unidade=bolhas para abrir num estado específico,
+  // e ?topo=108&dir=296 (etc.) para simular a área coberta por HUD/painéis do app.
   const q = new URLSearchParams(location.search);
   if (q.get('payload')) {
     await carregarPayload(q.get('payload'));
+    if (['topo', 'base', 'esq', 'dir'].some(k => q.get(k))) aplicarLayout(Object.fromEntries(['topo', 'base', 'esq', 'dir'].map(k => [k, q.get(k)])));
     aplicarEstado({ uf: q.get('uf'), municipio: q.get('mun'), metrica: q.get('metrica'), unidade: q.get('unidade') }, false);
-    if (S.camera && S.alvo) { cancelAnimationFrame(S.quadro); S.camera = { ...S.alvo }; desenhar(); posicionarRotulos(); }
+    if (S.camera && S.alvo) { cancelAnimationFrame(S.quadro); S.camera = { ...S.alvo }; S.sujo = true; desenharTudo(); }
   }
 })();

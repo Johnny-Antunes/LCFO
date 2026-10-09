@@ -26,11 +26,20 @@ def instalar_ponte_grafo_global():
         // Só a URL (pequena) trafega pelo WebSocket; o conteúdo real chega
         // via fetch() HTTP normal, sem esse teto.
         window.lcfoRegistrarGrafoIframe = function(chave, iframeId, initialPayloadUrl) {
-            const el = document.getElementById(iframeId);
-            if (el) {
-                window.__lcfoGraphIframes[chave] = { el: el, initialPayloadUrl: initialPayloadUrl, sent: false };
-            }
+            // Guarda o ID (string), não o elemento: ui.html (que cria o iframe) e este
+            // ui.run_javascript chegam ao navegador como mensagens separadas, e o elemento
+            // pode ainda não existir no DOM neste instante. Resolver o elemento aqui
+            // descartava o registro em silêncio e o iframe nunca recebia o payload
+            // (grafo/mapa com fundo vazio, sem erro algum). O elemento é resolvido sob demanda.
+            window.__lcfoGraphIframes[chave] = { iframeId: iframeId, initialPayloadUrl: initialPayloadUrl, sent: false, el: null };
         };
+
+        function resolverRegistro(registro) {
+            if (registro.el && registro.el.isConnected) return registro.el;
+            const el = document.getElementById(registro.iframeId);
+            if (el) registro.el = el;
+            return el;
+        }
 
         if (window.__lcfoBridgeInstalado) return;
         window.__lcfoBridgeInstalado = true;
@@ -41,7 +50,8 @@ def instalar_ponte_grafo_global():
             if (event.data.type === 'streamlit:componentReady') {
                 for (const chave in window.__lcfoGraphIframes) {
                     const registro = window.__lcfoGraphIframes[chave];
-                    if (registro.el && registro.el.contentWindow === event.source && !registro.sent) {
+                    const el = resolverRegistro(registro);
+                    if (el && el.contentWindow === event.source && !registro.sent) {
                         registro.sent = true;
                         event.source.postMessage({ type: 'streamlit:render_url', url: registro.initialPayloadUrl }, '*');
                     }
@@ -54,7 +64,8 @@ def instalar_ponte_grafo_global():
             let chaveEncontrada = null;
             for (const chave in window.__lcfoGraphIframes) {
                 const registro = window.__lcfoGraphIframes[chave];
-                if (registro.el && registro.el.contentWindow === event.source) { chaveEncontrada = chave; break; }
+                const el = resolverRegistro(registro);
+                if (el && el.contentWindow === event.source) { chaveEncontrada = chave; break; }
             }
             if (!chaveEncontrada) return;
 

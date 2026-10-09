@@ -52,6 +52,17 @@ class MapaTerritorialNiceGUI:
         ui.run_javascript(f"window.lcfoRegistrarGrafoIframe('{self.chave}', '{self.iframe_id}', {json.dumps(url)});")
         return self
 
+    def enviar_layout(self, topo: int = 0, base: int = 0, esq: int = 0, dir: int = 0) -> None:
+        """Informa ao mapa quanto de cada borda está coberto por HUD/painéis do app (px).
+        O canvas continua ocupando tudo; câmera e controles respeitam a área livre."""
+        msg = json.dumps({"type": "lcfo:layout", "topo": topo, "base": base, "esq": esq, "dir": dir})
+        ui.run_javascript(f"""
+            (function() {{
+                const el = document.getElementById('{self.iframe_id}');
+                if (el && el.contentWindow) el.contentWindow.postMessage({msg}, '*');
+            }})();
+        """)
+
     def enviar_estado(self, uf: Optional[str], municipio: Optional[str], mes: Optional[int],
                       metrica: Optional[str] = None, unidade: Optional[str] = None) -> None:
         """Sincroniza o mapa com o Python (lista clicada, mês do gráfico...). Não gera eco."""

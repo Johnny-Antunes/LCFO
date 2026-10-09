@@ -58,5 +58,12 @@ ICONE_TOOLBAR = {
     "Evolução Temporal": "timeline", "Ferramentas": "tune"
 }
 
+# Altura (px) ocupada pelo HUD flutuante da mesa, medida a partir do topo da área de trabalho.
+# Os painéis de tela cheia (grafo, mapa) ficam ATRÁS do HUD, como o grafo sempre fez; este valor
+# diz ao mapa onde termina a área livre, para o enquadramento e os controles não ficarem por baixo.
+ALTURA_HUD_MESA = 112          # HUD + dock de painéis (um painel só)
+ALTURA_HUD_COCKPIT = 60        # HUD apenas (tela dividida: o dock fica oculto)
+LARGURA_PAINEL_MAPA = 280      # painel flutuante "Municípios do caso"
+
 LABELS_FILTRO_TIPO = {"TODOS": "Todos", "CPF": "CPF", "TELEFONE": "Telefone", "PLACA": "Placa"}
 CLASSE_MENU_PADRAO = 'bg-[#18181A]/95 backdrop-blur-lg border border-[#2B2B2F] p-2 rounded-xl shadow-2xl'

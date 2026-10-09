@@ -3,7 +3,7 @@
  *
  * Adaptado de open-apuracao-brazil (src/map/geography.js)
  * Copyright (c) 2026 Bruno Pinheiro — Licença MIT (https://opensource.org/licenses/MIT).
- * Mudanças: sem zonas eleitorais; câmera com área útil configurável; malha
+ * Mudanças: sem zonas eleitorais; câmera com área útil configurável (parâmetro `area`); malha
  * própria gerada por tools/gerar_malha.py a partir do IBGE.
  */
 
@@ -84,14 +84,19 @@ export function criarGeografia(topologia) {
   return { municipios, ufs, bordas, box: caixaBrasil, porId: new Map(municipios.map(m => [m.id, m])) };
 }
 
-/** Câmera {k, x, y} que enquadra uma caixa (ou o Brasil / UF / município) na área útil. */
-export function cameraPara(geo, { uf, municipio, caixa }, largura, altura) {
+/**
+ * Câmera {k, x, y} que enquadra uma caixa (ou o Brasil / UF / município).
+ * `area` {x, y, w, h} é a região livre do canvas (abaixo do HUD, ao lado dos painéis
+ * flutuantes): o mapa ocupa a tela toda, mas o enquadramento é centrado nessa região.
+ */
+export function cameraPara(geo, { uf, municipio, caixa }, largura, altura, area) {
+  const A = area || { x: 0, y: 0, w: largura, h: altura };
   let box = caixa || municipio?.box || (uf ? geo.ufs[uf].box : geo.box);
   // Município: deixa ~3× o seu tamanho de contexto em volta (vizinhos visíveis).
   const margem = municipio ? 1.1 : caixa ? .6 : uf ? .08 : .03;   // caixa do caso: com vizinhos em volta
   const bx = Math.max(box[2] - box[0], 1), by = Math.max(box[3] - box[1], 1);
   box = [box[0] - bx * margem, box[1] - by * margem, box[2] + bx * margem, box[3] + by * margem];
   const w = box[2] - box[0], h = box[3] - box[1];
-  const k = Math.min(largura / w, altura / h);
-  return { k, x: largura / 2 - (box[0] + box[2]) / 2 * k, y: altura / 2 - (box[1] + box[3]) / 2 * k };
+  const k = Math.min(Math.max(A.w, 40) / w, Math.max(A.h, 40) / h);
+  return { k, x: A.x + A.w / 2 - (box[0] + box[2]) / 2 * k, y: A.y + A.h / 2 - (box[1] + box[3]) / 2 * k };
 }

@@ -9,7 +9,7 @@ from typing import Dict
 import pandas as pd
 from nicegui import run, ui
 
-from lcfo_ui.config import OPCOES_TOOLBAR, ICONE_TOOLBAR, CLASSE_MENU_PADRAO
+from lcfo_ui.config import OPCOES_TOOLBAR, ICONE_TOOLBAR, CLASSE_MENU_PADRAO, ALTURA_HUD_COCKPIT
 from lcfo_ui.servicos import (
     consultar_detalhes_caso, carregar_dados_caso, promover_descoberta_para_caso, vincular_caso_e_entidades, anexar_descoberta_a_caso_existente, criar_sketch, listar_sketches_do_caso, carregar_sketch, calcular_score_caso_em_cache,
 )
@@ -318,10 +318,18 @@ def render(ctx: "Pagina") -> None:
                             ).tooltip(opc)
 
             if not st.cockpit_ativo:
-                with ui.element('div').classes('w-full h-full mt-16'):
+                # h-full + mt-16 fazia o painel passar 64px do fundo da tela (rodapé cortado: legenda e
+                # zoom do mapa ficavam colados na borda). Painéis de tela cheia (grafo, mapa) ignoram
+                # este contêiner e se posicionam por absolute inset-0, atrás do HUD.
+                with ui.element('div').classes('w-full h-[calc(100%-4rem)] mt-16'):
                     renderizar_painel_interno(st.painel_unico, lado="unico")
             else:
-                with ui.splitter(value=st.cockpit_proporcao, on_change=lambda e: setattr(st, 'cockpit_proporcao', e.value)).classes('w-full h-full mt-[68px]') as splitter:
+                # Tela dividida: o dock fica oculto, então só o HUD (~ALTURA_HUD_COCKPIT px) precisa ser
+                # vencido; antes eram 68px de margem + 32px de cabeçalho + 56px de padding do painel, e o
+                # fundo ainda estourava a tela. Margem e altura agora somam exatamente a tela.
+                with ui.splitter(value=st.cockpit_proporcao, on_change=lambda e: setattr(st, 'cockpit_proporcao', e.value)).classes('w-full').style(
+                    f'margin-top:{ALTURA_HUD_COCKPIT}px; height:calc(100% - {ALTURA_HUD_COCKPIT}px)'
+                ) as splitter:
                     with splitter.before:
                         with ui.row().classes('viewport-header'):
                             with ui.button(f"{st.painel_esquerdo[:15]} ⌵", color=None).props('flat dense no-caps').classes('text-xs font-semibold text-[#FF7300]'):
