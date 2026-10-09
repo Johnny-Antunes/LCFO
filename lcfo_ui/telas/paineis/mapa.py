@@ -41,7 +41,7 @@ def render(m: ContextoMesa, lado: str) -> None:
         return
 
     ibge = carregar_municipios_ibge()
-    total = sum(d["v"][0] for d in payload["municipios"].values()) or 1
+    total = sum(d["v"][-1] for d in payload["municipios"].values()) or 1   # v = acumulado; o último é o total
     estado: Dict[str, Any] = {"uf": None, "mun": None, "mapa": None, "aberta": st.mapa_lista_aberta}
 
     # Painel único: o mapa passa por trás do HUD e do dock (topo coberto). Tela dividida: o painel
@@ -76,7 +76,7 @@ def render(m: ContextoMesa, lado: str) -> None:
         estado["mapa"].enviar_layout(topo, 0, 0, inset_direito())
 
     def conteudo():
-        for cod, d in sorted(payload["municipios"].items(), key=lambda x: -x[1]["v"][0]):
+        for cod, d in sorted(payload["municipios"].items(), key=lambda x: -x[1]["v"][-1]):
             ativo = cod == estado["mun"]
             with ui.row().classes(
                 f"w-full items-center gap-2 no-wrap px-2 py-1 rounded cursor-pointer hover:bg-[#222225] "
@@ -84,8 +84,28 @@ def render(m: ContextoMesa, lado: str) -> None:
             ).on('click', lambda c=cod: abrir(c)):
                 ui.label(ibge[cod]["uf"]).classes('text-[10px] font-bold text-[#71717A] w-6 shrink-0')
                 ui.label(ibge[cod]["nome"]).classes('text-xs text-gray-200 truncate flex-1')
-                ui.label(str(d["v"][0])).classes('text-xs font-bold text-gray-300 shrink-0')
-                ui.label(f"{d['v'][0] / total * 100:.0f}%").classes('text-[10px] text-[#71717A] w-8 text-right shrink-0')
+                ui.label(str(d["v"][-1])).classes('text-xs font-bold text-gray-300 shrink-0')
+                ui.label(f"{d['v'][-1] / total * 100:.0f}%").classes('text-[10px] text-[#71717A] w-8 text-right shrink-0')
+        desl = payload.get("deslocamentos") or []
+        if desl:
+            crit = payload.get("criterio_deslocamento", {})
+            ui.label(f"Deslocamentos impossíveis ({len(desl)})").classes(
+                'text-[10px] font-semibold text-[#C0625F] uppercase tracking-wider mt-3').tooltip(
+                f"Mesma placa ou telefone em municípios a ≥ {crit.get('km_mesmo_dia', 300)} km no mesmo dia, "
+                f"ou ≥ {crit.get('km_janela', 600)} km em até {crit.get('janela_dias', 1)} dia(s). A base só tem datas, sem hora.")
+            for par in desl[:30]:
+                de, para = ibge.get(par["de"], {}), ibge.get(par["para"], {})
+                with ui.column().classes(
+                    'w-full gap-0 px-2 py-1 rounded cursor-pointer hover:bg-[#222225] border border-transparent hover:border-[#C0625F]/40'
+                ).on('click', lambda c=par["de"]: abrir(c)):
+                    ui.label(f"{de.get('nome', par['de'])} ↔ {para.get('nome', par['para'])} · {par['km']:,} km".replace(",", ".")).classes(
+                        'text-xs text-gray-200 truncate')
+                    for o in par["ocorrencias"][:3]:
+                        quando = "mesmo dia" if o["dias"] == 0 else f"{o['dias']} dia depois"
+                        ui.label(f"{o['tipo']} {o['valor']} · {o['data_de'][8:10]}/{o['data_de'][5:7]} → "
+                                 f"{o['data_para'][8:10]}/{o['data_para'][5:7]} ({quando})").classes('text-[10px] text-[#A1A1AA] truncate')
+                    if par["n"] > 3:
+                        ui.label(f"+ {par['n'] - 3} ocorrência(s)").classes('text-[10px] text-[#71717A]')
         if payload["auditoria"]:
             ui.label('Sem código IBGE').classes('text-[10px] font-semibold text-[#C9A66B] uppercase tracking-wider mt-2')
             for a in payload["auditoria"]:

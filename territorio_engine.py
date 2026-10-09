@@ -211,21 +211,135 @@ def resumo_do_mes(dados: Dict[str, Any], i_mes: int) -> Dict[str, Any]:
     }
 
 
+# ---------------------------------------------------------------- mapa do caso
+# Deslocamento impossível: a base só tem a DATA de cada assistência (sem hora), então a
+# janela é em dias. Mesmo dia em cidades a >= KM_MESMO_DIA, ou até JANELA_DIAS depois a
+# >= KM_JANELA, é fisicamente implausível para a mesma placa / o mesmo telefone.
+JANELA_DIAS = 1
+KM_MESMO_DIA = 300
+KM_JANELA = 600
+
+
+def _haversine_km(a, b) -> float:
+    import math
+    (la1, lo1), (la2, lo2) = a, b
+    p1, p2 = math.radians(la1), math.radians(la2)
+    dp, dl = p2 - p1, math.radians(lo2 - lo1)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * 6371.0 * math.asin(math.sqrt(h))
+
+
+@lru_cache(maxsize=8192)
+def _coord_municipio(cod: str):
+    m = carregar_municipios_ibge().get(cod)
+    if not m:
+        return None
+    from utils import obter_coordenadas
+    lat, lon = obter_coordenadas(m["nome"], m["uf"])
+    return (lat, lon) if lat is not None and lon is not None else None
+
+
+def detectar_deslocamentos_impossiveis(df: pd.DataFrame, codigos: List[Optional[str]], janela_dias: int = JANELA_DIAS,
+                                       km_mesmo_dia: float = KM_MESMO_DIA, km_janela: float = KM_JANELA) -> List[Dict[str, Any]]:
+    """
+    Mesma placa ou mesmo telefone acionado em municípios distantes num intervalo curto.
+    `codigos`: código IBGE de cada linha do df (mesma ordem). Devolve uma lista de pares
+    de municípios {de, para, km, n, ocorrencias: [{tipo, valor, data_de, data_para}]},
+    mais distantes primeiro. As datas inválidas são ignoradas.
+    """
+    if df is None or df.empty or "data" not in df.columns:
+        return []
+    datas = pd.to_datetime(df["data"], errors="coerce")
+    pares: Dict[tuple, Dict[str, Any]] = {}
+    for col, tipo in (("placa", "PLACA"), ("telefone", "TEL")):
+        if col not in df.columns:
+            continue
+        por_entidade: Dict[str, set] = {}
+        for valor, dt, cod in zip(df[col], datas, codigos):
+            v = str(valor or "").strip()
+            if not v or v.lower() in ("nan", "none") or cod is None or pd.isna(dt):
+                continue
+            por_entidade.setdefault(v, set()).add((dt.normalize(), cod))
+        for valor, ocorr in por_entidade.items():
+            if len({c for _, c in ocorr}) < 2:
+                continue
+            lista = sorted(ocorr)
+            for i, (d1, c1) in enumerate(lista):
+                for d2, c2 in lista[i + 1:]:
+                    dias = (d2 - d1).days
+                    if dias > janela_dias:
+                        break
+                    if c1 == c2:
+                        continue
+                    a, b = _coord_municipio(c1), _coord_municipio(c2)
+                    if not a or not b:
+                        continue
+                    km = _haversine_km(a, b)
+                    if km < (km_mesmo_dia if dias == 0 else km_janela):
+                        continue
+                    chave = tuple(sorted((c1, c2)))
+                    par = pares.setdefault(chave, {"de": c1, "para": c2, "km": round(km), "ocorrencias": [], "_vistos": set()})
+                    marca = (tipo, valor, d1, d2)
+                    if marca in par["_vistos"]:
+                        continue
+                    par["_vistos"].add(marca)
+                    par["ocorrencias"].append({"tipo": tipo, "valor": valor, "data_de": d1.strftime("%Y-%m-%d"),
+                                               "data_para": d2.strftime("%Y-%m-%d"), "dias": dias})
+    saida = []
+    for par in pares.values():
+        par.pop("_vistos")
+        par["ocorrencias"].sort(key=lambda o: (o["data_para"], o["tipo"], o["valor"]))
+        par["n"] = len(par["ocorrencias"])
+        saida.append(par)
+    saida.sort(key=lambda p: (-p["n"], -p["km"]))
+    return saida
+
+
 def montar_payload_mapa_caso(df_dados: pd.DataFrame) -> Dict[str, Any]:
-    """Mapa da mesa: acionamentos do caso por município (um 'mês' só, sem regras de alerta)."""
-    municipios, auditoria = {}, []
+    """
+    Mapa da mesa: acionamentos do caso por município, mês a mês.
+      v[i] = acumulado até o mês i (o mapa "cresce" ao reproduzir a linha do tempo);
+      n[i] = acionamentos no mês i (o mapa destaca quem esteve ativo no mês).
+    Sem datas válidas, um único "mês" (total). Inclui os deslocamentos impossíveis
+    (mesma placa/telefone em municípios distantes em pouco tempo), com o mês em que ocorrem.
+    """
+    municipios: Dict[str, Dict[str, Any]] = {}
+    auditoria: List[Dict[str, Any]] = []
+    deslocamentos: List[Dict[str, Any]] = []
+    meses = ["caso"]
     if df_dados is not None and not df_dados.empty and {"cidade", "uf"} <= set(df_dados.columns):
-        cont = df_dados.groupby(["cidade", "uf"], dropna=False).size()
-        por_cod: Dict[str, int] = {}
-        for (cid, uf), n in cont.items():
-            cod = resolver_codigo_ibge(cid, uf)
-            if cod:
-                por_cod[cod] = por_cod.get(cod, 0) + int(n)
-            else:
-                auditoria.append({"cidade": str(cid), "uf": str(uf), "total": int(n)})
-        municipios = {c: {"v": [n], "a": [0], "m": [None], "r": [None]} for c, n in por_cod.items()}
-    total = sum(a["total"] for a in auditoria) + sum(d["v"][0] for d in municipios.values())
-    return {"modo": "caso", "meses": ["caso"], "mes_inicial": 0, "municipios": municipios,
+        codigos = [resolver_codigo_ibge(c, u) for c, u in zip(df_dados["cidade"], df_dados["uf"])]
+        datas = pd.to_datetime(df_dados["data"], errors="coerce") if "data" in df_dados.columns else pd.Series([pd.NaT] * len(df_dados))
+        mes_txt = datas.dt.strftime("%Y-%m")
+        validos = sorted(m for m in mes_txt.dropna().unique())
+        meses = validos or ["caso"]
+        idx_mes = {m: i for i, m in enumerate(meses)}
+        n_mes = len(meses)
+        sem_cod: Dict[tuple, int] = {}
+        for cod, mes, cid, uf in zip(codigos, mes_txt, df_dados["cidade"], df_dados["uf"]):
+            if cod is None:
+                sem_cod[(str(cid), str(uf))] = sem_cod.get((str(cid), str(uf)), 0) + 1
+                continue
+            reg = municipios.setdefault(cod, {"n": [0] * n_mes})
+            # Linha sem data válida entra no último mês (conta no total, não na animação).
+            reg["n"][idx_mes.get(mes, n_mes - 1) if isinstance(mes, str) else n_mes - 1] += 1
+        for reg in municipios.values():
+            acc, v = 0, []
+            for x in reg["n"]:
+                acc += x
+                v.append(acc)
+            reg.update({"v": v, "a": [0] * n_mes, "m": [None] * n_mes, "r": [None] * n_mes})
+        auditoria = [{"cidade": c, "uf": u, "total": n} for (c, u), n in sorted(sem_cod.items(), key=lambda x: -x[1])]
+        for par in detectar_deslocamentos_impossiveis(df_dados, codigos):
+            ult = max(o["data_para"][:7] for o in par["ocorrencias"])
+            primeiro = min(o["data_para"][:7] for o in par["ocorrencias"])
+            par["mes"] = idx_mes.get(primeiro, 0)
+            par["mes_ultimo"] = idx_mes.get(ult, 0)
+            deslocamentos.append(par)
+    total = sum(a["total"] for a in auditoria) + sum(d["v"][-1] for d in municipios.values())
+    return {"modo": "caso", "meses": meses, "mes_inicial": 0, "municipios": municipios,
             "alertas": [{"bit": b, "rotulo": r} for b, r in ALERTAS], "auditoria": auditoria,
+            "deslocamentos": deslocamentos,
+            "criterio_deslocamento": {"janela_dias": JANELA_DIAS, "km_mesmo_dia": KM_MESMO_DIA, "km_janela": KM_JANELA},
             "pct_mapeado": (1 - sum(a["total"] for a in auditoria) / total) if total else 1.0,
             "fonte": FONTE_MALHA}

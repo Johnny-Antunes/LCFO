@@ -176,7 +176,7 @@ function dadosDoMes() {
   const mun = new Map(), uf = {};
   for (const [cod, d] of Object.entries(p.municipios)) {
     const g = geo.porId.get(cod); if (!g) continue;
-    const reg = { id: cod, nome: g.nome, uf: g.uf, pop: g.populacao, v: d.v[i] || 0, bits: d.a[i] || 0, media: d.m[i], razao: d.r[i] };
+    const reg = { id: cod, nome: g.nome, uf: g.uf, pop: g.populacao, v: d.v[i] || 0, n: d.n ? (d.n[i] || 0) : 0, bits: d.a[i] || 0, media: d.m[i], razao: d.r[i] };
     reg.taxa = reg.pop ? reg.v / reg.pop * 1e4 : 0;
     mun.set(cod, reg);
     const e = uf[g.uf] ||= { id: g.uf, nome: NOME_UF[g.uf] || g.uf, uf: g.uf, v: 0, nAlerta: 0, bits: 0, pop: geo.ufs[g.uf]?.populacao || 0 };
@@ -458,6 +458,7 @@ function desenharBase() {
     ctx.globalAlpha = 1;
   }
   ctx.globalAlpha = 1;
+  if (S.payload.modo === 'caso') desenharCamadaCaso(ctx, k, dm, visivel);
   if (S.uf) { ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = 1.4 / k; ctx.stroke(geo.ufs[S.uf].contorno); }
   if (S.municipio) {
     ctx.save();
@@ -471,6 +472,54 @@ function desenharBase() {
   // em pintura/composição (uma camada por rótulo, com text-shadow).
   ctx.setTransform(1, 0, 0, 1, 0, 0);       // sprites já vêm em pixels do dispositivo
   desenharRotulos(ctx, dpr);
+}
+
+/**
+ * Mapa do caso: arcos de deslocamento impossível (mesma placa/telefone em municípios distantes em
+ * pouco tempo) e círculos proporcionais ao volume acumulado até o mês. O círculo tem tamanho de TELA
+ * (não encolhe no zoom) e quem esteve ativo no mês ganha um anel laranja — ao reproduzir a linha do
+ * tempo o perito vê onde a célula começou e para onde migrou.
+ */
+const BOLHA_CASO_MAX_PX = 28, BOLHA_CASO_MIN_PX = 4;
+function desenharCamadaCaso(ctx, k, dm, visivel) {
+  const geo = S.geo, mes = S.mes, foco = S.municipio?.id, comTempo = S.payload.meses.length > 1;
+  ctx.save();
+  for (const d of deslocamentosAteMes()) {
+    const a = geo.porId.get(d.de), b = geo.porId.get(d.para);
+    if (!a || !b) continue;
+    const [x1, y1] = ancora(a), [x2, y2] = ancora(b);
+    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2, dx = x2 - x1, dy = y2 - y1;
+    const cx = mx - dy * .22, cy = my + dx * .22;          // curva para o lado: arcos paralelos não se sobrepõem
+    const destaque = foco && (d.de === foco || d.para === foco);
+    ctx.globalAlpha = foco && !destaque ? .25 : .9;
+    ctx.strokeStyle = destaque ? '#FFFFFF' : C.COR.carmim;
+    ctx.lineWidth = (1.4 + Math.log2(1 + d.n)) / k;
+    ctx.setLineDash([6 / k, 4 / k]);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.stroke();
+  }
+  ctx.setLineDash([]);
+  const regs = [...dm.mun.values()].filter(r => r.v).sort((a, b) => b.v - a.v);
+  const maxV = Math.max(1, regs[0]?.v || 1);
+  for (const r of regs) {
+    const m = geo.porId.get(r.id);
+    if (!visivel(m)) continue;
+    const px = Math.max(BOLHA_CASO_MIN_PX, Math.sqrt(r.v / maxV) * BOLHA_CASO_MAX_PX);
+    const [ax, ay] = ancora(m);
+    ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.arc(ax, ay, px / k, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(192,98,95,.38)'; ctx.fill();
+    ctx.strokeStyle = r.id === foco ? '#FFFFFF' : C.COR.carmim; ctx.lineWidth = 1.3 / k; ctx.stroke();
+    if (comTempo && r.n) {                                   // ativo neste mês
+      ctx.beginPath(); ctx.arc(ax, ay, (px + 3.5) / k, 0, Math.PI * 2);
+      ctx.strokeStyle = C.COR.laranja; ctx.lineWidth = 2 / k; ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/** Deslocamentos impossíveis já ocorridos até o mês da linha do tempo. */
+function deslocamentosAteMes() {
+  return (S.payload.deslocamentos || []).filter(d => (d.mes ?? 0) <= S.mes);
 }
 
 const SPRITES = new Map();
@@ -633,7 +682,7 @@ function montarControles() {
   const metricas = caso ? { volume: METRICAS.volume, taxa: METRICAS.taxa } : METRICAS;
   segmentado('metricas', metricas, S.metrica, m => aplicarEstado({ metrica: m }, true));
   const linha = $('linha-tempo'), p = S.payload;
-  linha.hidden = caso || p.meses.length < 2;
+  linha.hidden = p.meses.length < 2;   // caso com datas: linha do tempo da célula (rota de expansão)
   const r = $('mes');
   r.min = Math.min(p.mes_inicial ?? 0, p.meses.length - 1); r.max = p.meses.length - 1; r.value = S.mes;
   const marcas = $('marcas'); marcas.innerHTML = '';
@@ -688,6 +737,15 @@ function montarLegenda(caso) {
     l.innerHTML = `<i style="background:${f.cor}"></i><span>${f.rotulo}</span><b>${fmtInt(f.n)}</b><em>${fmtPct(f.parcela)}</em>`;
     leg.appendChild(l);
   }
+  if (caso) {
+    const extra = document.createElement('div'); extra.className = 'legenda-caso';
+    const n = deslocamentosAteMes().length, crit = S.payload.criterio_deslocamento || {};
+    extra.innerHTML = `<span><i class="leg-circulo"></i>círculo = acionamentos acumulados</span>`
+      + (S.payload.meses.length > 1 ? `<span><i class="leg-anel"></i>anel = ativo no mês</span>` : '')
+      + `<span title="Mesma placa ou telefone em municípios a ≥ ${crit.km_mesmo_dia || 300} km no mesmo dia, ou ≥ ${crit.km_janela || 600} km em até ${crit.janela_dias ?? 1} dia(s). A base só tem datas, sem hora.">`
+      + `<i class="leg-arco"></i>${n ? `${n} deslocamento${n > 1 ? 's' : ''} impossíve${n > 1 ? 'is' : 'l'}` : 'nenhum deslocamento impossível'}</span>`;
+    leg.appendChild(extra);
+  }
   const rod = document.createElement('div'); rod.className = 'legenda-rodape';
   rod.textContent = `${fmtPct(S.payload.pct_mapeado ?? 1)} dos acionamentos mapeados · ${S.payload.fonte || 'IBGE'}`;
   leg.appendChild(rod);
@@ -728,7 +786,9 @@ function mostrarDica(reescrever) {
       const r = dm.mun.get(hv.mun.id);
       const alertas = r && r.bits ? S.payload.alertas.filter(a => r.bits & a.bit).map(a => `<li>${a.rotulo}</li>`).join('') : '';
       html = `<strong>${hv.mun.nome} / ${hv.mun.uf}</strong><small>IBGE ${hv.mun.id} · ${fmtInt(hv.mun.populacao)} hab.</small>`
-        + `<span>${caso ? 'Acionamentos do caso' : 'Acionamentos no mês'}: <b>${fmtInt(r?.v || 0)}</b></span>`
+        + (caso && S.payload.meses.length > 1
+        ? `<span>Acumulado até ${fmtMes(S.payload.meses[S.mes])}: <b>${fmtInt(r?.v || 0)}</b> · no mês: <b>${fmtInt(r?.n || 0)}</b></span>`
+        : `<span>${caso ? 'Acionamentos do caso' : 'Acionamentos no mês'}: <b>${fmtInt(r?.v || 0)}</b></span>`)
         + (!caso && r?.media ? `<span>Média histórica: ${fmtInt(r.media)} · desvio ${fmtDesvio(r.razao, r.media)}</span>` : '')
         + (S.metrica === 'taxa' && r ? `<span>Taxa: ${r.taxa.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} /10 mil hab.</span>` : '')
         + (alertas ? `<ul>${alertas}</ul>` : '');

@@ -107,3 +107,11 @@ kbd { font: 10px monospace; border: 1px solid var(--linha-forte); border-radius:
 
 #perf { position: absolute; right: 8px; bottom: 4px; z-index: 9; font: 10px/1.2 monospace; color: #6FA98A; pointer-events: none;
   background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 4px; }
+
+/* Mapa do caso: chaves extras da legenda */
+.legenda-caso { display: flex; flex-direction: column; gap: 3px; margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--linha); color: var(--tinta-2); }
+.legenda-caso span { display: flex; align-items: center; gap: 6px; }
+.legenda-caso i { flex: none; display: inline-block; }
+.leg-circulo { width: 11px; height: 11px; border-radius: 50%; background: rgba(192,98,95,.38); border: 1px solid #C0625F; }
+.leg-anel { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #FF7300; }
+.leg-arco { width: 16px; height: 0; border-top: 2px dashed #C0625F; }

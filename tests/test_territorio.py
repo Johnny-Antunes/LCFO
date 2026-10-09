@@ -90,3 +90,45 @@ def test_payload_do_caso():
     assert p["municipios"][te.resolver_codigo_ibge("Santos", "SP")]["v"] == [1]
     assert p["auditoria"] == [{"cidade": "XYZ", "uf": "SP", "total": 1}]
     assert p["pct_mapeado"] == 0.75
+
+
+def _df_caso(linhas):
+    import pandas as pd
+    return pd.DataFrame(linhas, columns=["data", "cidade", "uf", "placa", "telefone"])
+
+
+def test_caso_mes_a_mes_acumulado():
+    df = _df_caso([("2026-07-02", "SANTO ANDRE", "SP", "", ""), ("2026-07-20", "SANTO ANDRE", "SP", "", ""),
+                   ("2026-08-05", "SANTOS", "SP", "", ""), ("2026-09-01", "SANTO ANDRE", "SP", "", "")])
+    p = te.montar_payload_mapa_caso(df)
+    assert p["meses"] == ["2026-07", "2026-08", "2026-09"]
+    sa, santos = p["municipios"]["3547809"], p["municipios"][te.resolver_codigo_ibge("Santos", "SP")]
+    assert sa["n"] == [2, 0, 1] and sa["v"] == [2, 2, 3]          # n = no mês; v = acumulado
+    assert santos["n"] == [0, 1, 0] and santos["v"] == [0, 1, 1]  # aparece em agosto (rota de expansão)
+
+
+def test_deslocamento_impossivel():
+    fortaleza = te.resolver_codigo_ibge("Fortaleza", "CE")
+    df = _df_caso([
+        ("2026-09-03", "SANTO ANDRE", "SP", "ABC1D23", ""),      # mesma placa, mesmo dia, ~2.400 km
+        ("2026-09-03", "FORTALEZA", "CE", "ABC1D23", ""),
+        ("2026-09-03", "SANTO ANDRE", "SP", "XYZ9K88", ""),      # mesma placa, mesmo dia, ~20 km: plausível
+        ("2026-09-03", "SAO PAULO", "SP", "XYZ9K88", ""),
+        ("2026-09-01", "SANTO ANDRE", "SP", "", "11987654321"),   # mesmo telefone, 8 dias depois: fora da janela
+        ("2026-09-09", "FORTALEZA", "CE", "", "11987654321"),
+        ("2026-09-10", "SANTO ANDRE", "SP", "", "11911112222"),   # telefone, dia seguinte, ~2.400 km
+        ("2026-09-11", "FORTALEZA", "CE", "", "11911112222"),
+    ])
+    p = te.montar_payload_mapa_caso(df)
+    assert len(p["deslocamentos"]) == 1
+    par = p["deslocamentos"][0]
+    assert {par["de"], par["para"]} == {"3547809", fortaleza}
+    assert 2000 < par["km"] < 2800
+    assert {(o["tipo"], o["valor"], o["dias"]) for o in par["ocorrencias"]} == {("PLACA", "ABC1D23", 0), ("TEL", "11911112222", 1)}
+    assert par["n"] == 2 and par["mes"] == 0
+
+
+def test_caso_sem_datas_continua_funcionando():
+    import pandas as pd
+    p = te.montar_payload_mapa_caso(pd.DataFrame({"cidade": ["SANTO ANDRE"] * 3, "uf": ["SP"] * 3}))
+    assert p["meses"] == ["caso"] and p["municipios"]["3547809"]["v"] == [3] and p["deslocamentos"] == []
