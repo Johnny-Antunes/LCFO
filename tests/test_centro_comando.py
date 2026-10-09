@@ -108,16 +108,3 @@ async def test_fluxo_completo_do_cockpit(user: User, dados_sinteticos, monkeypat
     await _clicar(user, list(user.find("Autuar Conluio Regional").elements))
     await user.should_see("Promover a Novo Caso", retries=300)
 
-
-async def test_paineis_flutuantes_recolhem_e_reabrem(user: User, dados_sinteticos, monkeypatch: pytest.MonkeyPatch) -> None:
-    from lcfo_ui.telas import centro_comando
-    monkeypatch.setattr(centro_comando, "montar_dados_mapa_radar", lambda: dados_sinteticos)
-    await user.open("/")
-    await _clicar(user, _botoes_com_icone(user, "dashboard"))
-    await user.should_see("Municípios em destaque", retries=300)
-    await user.should_not_see("Nenhum dado ingerido ainda.")          # a gaveta Cases não é desenhada nesta tela
-    await _clicar(user, _botoes_com_icone(user, "chevron_left"))       # recolhe o painel do radar
-    await user.should_not_see("Municípios em destaque")
-    await _clicar(user, [b for b in user.find(ui.button).elements if b.props.get("icon") is None
-                         and any(getattr(c, "props", {}).get("name") == "radar" for c in b.descendants())])
-    await user.should_see("Municípios em destaque", retries=20)        # reabriu

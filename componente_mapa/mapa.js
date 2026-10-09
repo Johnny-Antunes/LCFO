@@ -319,6 +319,7 @@ function animar() {
 }
 
 function zoom(fator, ancora = [S.tam.w / 2, S.tam.h / 2], suave = true) {
+  if (!pronto()) return;
   S.camManual = true;
   limparHover();
   const v = S.camera, base = cameraPara(S.geo, { uf: S.uf, municipio: S.municipio }, S.tam.w, S.tam.h, areaUtil());
@@ -336,6 +337,9 @@ const canvas = $('mapa'), sobre = $('sobre');
  * Se a câmera se afastar demais da imagem pronta (zoom > ~2×), redesenha de verdade.
  */
 function moverCamera(nova) {
+  // Gesto manual (roda, arraste, pinça) manda: cancela um voo animado em andamento, que senão
+  // continuava sobrescrevendo a câmera a cada quadro e o mapa "pulava".
+  cancelAnimationFrame(S.quadro);
   S.camera = nova; S.camManual = true; limparHover();
   const b = S.camBase;
   if (!b) { agendar(true); return; }
@@ -590,6 +594,11 @@ function desenharSobre() {
 // e cada pointermove "devolvia" parte do deslocamento — o mapa andava metade do mouse (medido: 150 de 300 px)
 // e a âncora do zoom pela roda escorregava entre eventos seguidos.
 const quadro = $('quadro');
+/** Mapa pronto para interação: malha, dados e câmera carregados. O iframe é recriado a cada troca de
+ *  painel (~1 s de carga); mexer o mouse ou a roda nesse intervalo lia S.camera.x com a câmera ainda
+ *  null — "Cannot read properties of null (reading 'x')" — e deixava o gesto em estado inconsistente. */
+const pronto = () => !!(S.geo && S.payload && S.camera);
+
 function posicao(ev) {
   const b = S.retQuadro || (S.retQuadro = quadro.getBoundingClientRect());
   return [ev.clientX - b.left, ev.clientY - b.top];
@@ -610,7 +619,7 @@ function acertar(ev) {
 }
 
 canvas.addEventListener('pointerdown', ev => {
-  if (ev.button !== 0) return;
+  if (ev.button !== 0 || !pronto()) return;
   S.retQuadro = null;                       // retângulo novo a cada gesto (o iframe pode ter mudado de lugar)
   const p = posicao(ev);
   S.toques.set(ev.pointerId, p);
@@ -619,6 +628,7 @@ canvas.addEventListener('pointerdown', ev => {
   try { canvas.setPointerCapture(ev.pointerId); } catch { /* ponteiro sintético ou já liberado */ }
 });
 canvas.addEventListener('pointermove', ev => {
+  if (!pronto()) return;
   const p = posicao(ev), it = S.inter;
   if (S.toques.has(ev.pointerId)) {
     S.toques.set(ev.pointerId, p);
@@ -638,6 +648,7 @@ canvas.addEventListener('pointermove', ev => {
   if (ev.pointerType === 'mouse') atualizarHover(acertar(ev));
 });
 canvas.addEventListener('pointerup', ev => {
+  if (!pronto()) { S.toques.clear(); S.inter = {}; return; }
   const arrastou = S.inter.arrastando;
   S.toques.delete(ev.pointerId);
   canvas.classList.remove('arrastando');
@@ -653,7 +664,7 @@ canvas.addEventListener('pointerup', ev => {
 });
 canvas.addEventListener('pointercancel', () => { S.toques.clear(); S.inter = {}; });
 canvas.addEventListener('pointerleave', () => atualizarHover(null));
-canvas.addEventListener('wheel', ev => { ev.preventDefault(); zoom(Math.exp(-ev.deltaY * .0015), posicao(ev), false); }, { passive: false });
+canvas.addEventListener('wheel', ev => { ev.preventDefault(); if (!pronto()) return; zoom(Math.exp(-ev.deltaY * .0015), posicao(ev), false); }, { passive: false });
 
 /** Hover: a camada de cima só é refeita (e a dica só reescrita) quando o alvo sob o cursor muda. */
 function atualizarHover(h) {
