@@ -32,6 +32,7 @@ def criar_navegacao(ctx: "Pagina") -> None:
         st.cockpit_ativo = False
         ctx.dlg_palette.close()
         ctx.navbar_breadcrumbs.refresh()
+        ctx.rail.refresh()
         ctx.navbar_acoes.refresh()
         ctx.sidebar_container.refresh()
         ctx.workspace.refresh()
@@ -52,6 +53,7 @@ def criar_navegacao(ctx: "Pagina") -> None:
         st.painel_unico = "Grafo de Vínculos"
         st.entidade_foco = None
         ctx.navbar_breadcrumbs.refresh()
+        ctx.rail.refresh()
         ctx.navbar_acoes.refresh()
         ctx.sidebar_container.refresh()
         ctx.workspace.refresh()
@@ -63,6 +65,7 @@ def criar_navegacao(ctx: "Pagina") -> None:
         st.contexto_grafo_ativo = {}
         st.cockpit_ativo = False
         ctx.navbar_breadcrumbs.refresh()
+        ctx.rail.refresh()
         ctx.navbar_acoes.refresh()
         ctx.sidebar_container.refresh()
         ctx.workspace.refresh()
@@ -76,6 +79,7 @@ def criar_navegacao(ctx: "Pagina") -> None:
         st.painel_unico = "Grafo de Vínculos"
         st.cockpit_ativo = False
         ctx.navbar_breadcrumbs.refresh()
+        ctx.rail.refresh()
         ctx.navbar_acoes.refresh()
         ctx.sidebar_container.refresh()
         ctx.workspace.refresh()

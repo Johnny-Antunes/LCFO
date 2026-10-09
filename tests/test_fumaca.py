@@ -110,3 +110,17 @@ async def test_simular_correcao_de_datas_pela_tela(user: User) -> None:
     await user.should_see("Promovidas/anexadas a casos", retries=300)
     aplicar = next(iter(user.find("2. Aplicar correção").elements))
     assert aplicar.enabled
+
+
+def _ativos_do_rail(user: User):
+    icones = {"folder_open", "hub", "warning", "dashboard"}
+    return {b.props.get("icon") for b in user.find(ui.button).elements
+            if b.props.get("icon") in icones and "text-[#FF7300]" in b.classes and "w-9" in b.classes}
+
+
+@pytest.mark.parametrize("icone", ["hub", "warning", "dashboard", "folder_open"])
+async def test_rail_destaca_a_tela_clicada(user: User, icone: str) -> None:
+    await user.open("/")
+    assert _ativos_do_rail(user) == {"folder_open"}
+    await _clicar(user, [b for b in _botoes_com_icone(user, icone) if "w-9" in b.classes])
+    assert _ativos_do_rail(user) == {icone}

@@ -51,7 +51,7 @@ def _disparar(user: User, elemento, evento: str):
 
 async def test_teclado_na_paleta(user: User) -> None:
     await user.open("/")
-    UserInteraction(user, {next(iter(user.find("Buscar no LCFO... (Ctrl+J)").elements))}, None).click()
+    UserInteraction(user, {next(iter(user.find("Buscar no LCFO (Ctrl+J)").elements))}, None).click()
     await _esperar()
     campo = next(e for e in user.find(ui.input).elements if "Buscar casos" in (e.props.get("placeholder") or ""))
     campo.value = "watch"

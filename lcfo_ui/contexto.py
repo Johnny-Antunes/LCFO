@@ -24,6 +24,7 @@ class Pagina:
         self.sidebar_container: Any = None
         self.navbar_breadcrumbs: Any = None
         self.navbar_acoes: Any = None
+        self.rail: Any = None                 # botões das telas no rail esquerdo (rail.py)
 
         # Diálogos globais (dialogos.py)
         self.dlg_palette: Any = None
