@@ -46,8 +46,10 @@
 
   <div id="busca" hidden>
     <div class="busca-caixa">
-      <input id="busca-campo" placeholder="Estado ou município..." autocomplete="off" aria-label="Buscar">
-      <div id="busca-lista"></div>
+      <input id="busca-campo" placeholder="Estado ou município..." autocomplete="off" spellcheck="false" aria-label="Buscar estado ou município"
+             role="combobox" aria-expanded="true" aria-controls="busca-lista" aria-autocomplete="list">
+      <div id="busca-lista" role="listbox"></div>
+      <footer class="busca-teclas" aria-hidden="true"><span><kbd>↑</kbd><kbd>↓</kbd> navegar</span><span><kbd>Enter</kbd> abrir</span><span><kbd>Esc</kbd> fechar</span></footer>
     </div>
   </div>
 </div>

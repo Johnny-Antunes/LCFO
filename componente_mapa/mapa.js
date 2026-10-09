@@ -757,32 +757,85 @@ function pararPlay() {
 }
 
 /* ------------------------------------------------------------------ busca "/" */
+// Combobox no padrão do projeto de referência: ↑/↓ movem a opção ativa (com volta), Enter abre,
+// o mouse também move a opção ativa, Esc fecha. Sem termo, sugere os municípios em alerta do mês.
+const MAX_RESULTADOS = 25;
+const busca = { itens: [], ativo: 0 };
+
 function abrirBusca() {
   $('busca').hidden = false; $('busca-campo').value = ''; preencherBusca(''); $('busca-campo').focus();
 }
 function fecharBusca() { $('busca').hidden = true; }
-function preencherBusca(termo) {
-  const lista = $('busca-lista'); lista.innerHTML = '';
-  const t = semAcento(termo.trim());
-  if (!t) return;
-  const res = [];
-  for (const [uf, nome] of Object.entries(NOME_UF)) if (uf === t || semAcento(nome).includes(t)) res.push({ uf, nome, tipo: 'Estado' });
+
+function lugaresPara(termo) {
+  const t = semAcento(termo.trim()), noMes = id => S.payload?.municipios[id]?.v[S.mes] || 0;
+  if (!t) {
+    if (!S.payload || S.payload.modo !== 'radar') return [];
+    return [...dadosDoMes().mun.values()].filter(r => r.bits).sort((a, b) => C.severidade(b.bits) - C.severidade(a.bits) || b.v - a.v)
+      .slice(0, 8).map(r => ({ uf: r.uf, mun: r.id, nome: r.nome, detalhe: `Em alerta · ${fmtInt(r.v)} no mês`, sugestao: true }));
+  }
+  const estados = Object.entries(NOME_UF).filter(([uf, nome]) => semAcento(uf) === t || semAcento(nome).includes(t))
+    .map(([uf, nome]) => ({ uf, nome, detalhe: `Estado · ${S.geo.ufs[uf]?.municipios.length || 0} municípios` }));
+  const muns = [];
   for (const m of S.geo.municipios) {
-    if (semAcento(m.nome).includes(t)) res.push({ uf: m.uf, mun: m.id, nome: `${m.nome} / ${m.uf}`, tipo: 'Município', v: S.payload?.municipios[m.id]?.v[S.mes] || 0 });
-    if (res.length > 60) break;
+    const n = semAcento(m.nome), pos = n.indexOf(t);
+    if (pos >= 0) muns.push({ m, pos });
   }
-  res.sort((a, b) => (a.tipo === 'Estado' ? -1 : 0) - (b.tipo === 'Estado' ? -1 : 0) || (b.v || 0) - (a.v || 0));
-  for (const r of res.slice(0, 10)) {
-    const b = document.createElement('button');
-    b.innerHTML = `<span>${r.nome}</span><small>${r.tipo}${r.v ? ' · ' + fmtInt(r.v) + ' no mês' : ''}</small>`;
-    b.onclick = () => { fecharBusca(); aplicarEstado({ uf: r.uf, municipio: r.mun || null }, true); };
-    lista.appendChild(b);
-  }
+  // Começo do nome primeiro ("SANTO" acha Santo André antes de Espírito Santo), depois população.
+  muns.sort((a, b) => (a.pos !== 0) - (b.pos !== 0) || (b.m.populacao || 0) - (a.m.populacao || 0));
+  return [...estados, ...muns.slice(0, MAX_RESULTADOS).map(({ m }) => {
+    const v = noMes(m.id);
+    return { uf: m.uf, mun: m.id, nome: m.nome, detalhe: `Município · ${NOME_UF[m.uf] || m.uf}${v ? ` · ${fmtInt(v)} no mês` : ''}` };
+  })];
 }
+
+function preencherBusca(termo) {
+  busca.itens = lugaresPara(termo); busca.ativo = 0;
+  const lista = $('busca-lista'); lista.innerHTML = '';
+  if (!termo.trim() && busca.itens.length) {
+    const cap = document.createElement('p'); cap.className = 'busca-legenda'; cap.textContent = 'Em alerta neste mês'; lista.appendChild(cap);
+  }
+  if (!busca.itens.length && termo.trim()) {
+    const vazio = document.createElement('p'); vazio.className = 'busca-legenda';
+    vazio.textContent = `Nenhum lugar com “${termo.trim()}”. Confira a grafia ou tente só o começo do nome.`;
+    lista.appendChild(vazio);
+  }
+  busca.itens.forEach((r, i) => {
+    const b = document.createElement('button');
+    b.id = `busca-opcao-${i}`; b.setAttribute('role', 'option'); b.tabIndex = -1;
+    b.innerHTML = `<span class="busca-uf">${r.uf}</span><span class="busca-nome"><strong></strong><small></small></span>`;
+    b.querySelector('strong').textContent = r.nome; b.querySelector('small').textContent = r.detalhe;
+    b.onclick = () => escolher(i);
+    b.onpointermove = () => { if (busca.ativo !== i) marcarAtivo(i); };
+    lista.appendChild(b);
+  });
+  marcarAtivo(0);
+}
+
+function marcarAtivo(i) {
+  busca.ativo = i;
+  const opcoes = $('busca-lista').querySelectorAll('[role="option"]');
+  opcoes.forEach((o, j) => o.setAttribute('aria-selected', String(j === i)));
+  const campo = $('busca-campo');
+  if (opcoes[i]) { campo.setAttribute('aria-activedescendant', opcoes[i].id); opcoes[i].scrollIntoView({ block: 'nearest' }); }
+  else campo.removeAttribute('aria-activedescendant');
+}
+
+function escolher(i) {
+  const r = busca.itens[i];
+  if (!r) return;
+  fecharBusca();
+  aplicarEstado({ uf: r.uf, municipio: r.mun || null }, true);
+}
+
 $('busca-campo').addEventListener('input', ev => preencherBusca(ev.target.value));
 $('busca-campo').addEventListener('keydown', ev => {
-  if (ev.key === 'Enter') $('busca-lista').querySelector('button')?.click();
-  if (ev.key === 'Escape') { ev.stopPropagation(); fecharBusca(); }
+  const n = busca.itens.length;
+  if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+    ev.preventDefault();
+    if (n) marcarAtivo((busca.ativo + (ev.key === 'ArrowDown' ? 1 : -1) + n) % n);
+  } else if (ev.key === 'Enter') { ev.preventDefault(); escolher(busca.ativo); }
+  else if (ev.key === 'Escape') { ev.stopPropagation(); fecharBusca(); }
 });
 $('busca').addEventListener('click', ev => { if (ev.target.id === 'busca') fecharBusca(); });
 

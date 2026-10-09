@@ -89,9 +89,19 @@ kbd { font: 10px monospace; border: 1px solid var(--linha-forte); border-radius:
 #busca { position: absolute; inset: 0; z-index: 8; background: rgba(0,0,0,.45); display: flex; justify-content: center; padding-top: 70px; }
 .busca-caixa { width: min(420px, 90%); background: #18181A; border: 1px solid var(--linha); border-radius: 12px; overflow: hidden; height: fit-content; }
 #busca-campo { width: 100%; padding: 11px 14px; background: transparent; border: 0; border-bottom: 1px solid var(--linha); color: var(--tinta); font: inherit; outline: none; }
-#busca-lista button { display: flex; justify-content: space-between; width: 100%; padding: 8px 14px; background: none; border: 0; text-align: left; }
-#busca-lista button:hover, #busca-lista button:focus { background: #222225; outline: none; }
-#busca-lista small { color: var(--tinta-3); }
+#busca-lista { max-height: 340px; overflow-y: auto; padding: 4px; }
+#busca-lista button { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; background: none; border: 0;
+  border-radius: 7px; text-align: left; }
+/* A opção ativa (teclado ou mouse) é a única destacada — o hover não cria um segundo destaque. */
+#busca-lista button[aria-selected="true"] { background: rgba(255,115,0,.12); box-shadow: inset 2px 0 0 var(--laranja); }
+.busca-uf { flex: none; width: 26px; font-size: 10px; font-weight: 700; color: var(--tinta-3); text-align: center;
+  border: 1px solid var(--linha-forte); border-radius: 4px; padding: 1px 0; }
+.busca-nome { display: flex; flex-direction: column; min-width: 0; }
+.busca-nome strong { font-weight: 600; color: var(--tinta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.busca-nome small { color: var(--tinta-3); }
+.busca-legenda { margin: 6px 10px 4px; font-size: 10px; text-transform: uppercase; letter-spacing: .05em; color: var(--tinta-3); }
+.busca-teclas { display: flex; gap: 14px; padding: 7px 12px; border-top: 1px solid var(--linha); font-size: 10px; color: var(--tinta-3); }
+.busca-teclas kbd { margin: 0 2px 0 0; }
 
 #perf { position: absolute; right: 8px; bottom: 4px; z-index: 9; font: 10px/1.2 monospace; color: #6FA98A; pointer-events: none;
   background: rgba(0,0,0,.55); padding: 2px 6px; border-radius: 4px; }
