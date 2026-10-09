@@ -39,6 +39,12 @@ CLASSE_PILULA = "px-2.5 h-6 rounded-full text-[11px] border"
 PILULA_ATIVA = "bg-[#FF7300]/15 text-[#FF7300] border-[#FF7300]/40"
 PILULA_INATIVA = "bg-[#18181A] text-[#71717A] border-[#2B2B2F] hover:text-white"
 
+# Colunas laterais como painéis de vidro flutuantes sobre o mapa (mesma linguagem do mapa do
+# caso e do drawer do grafo): cantos arredondados, blur, recolhíveis. O mapa recebe a área
+# coberta (enviar_layout) e mantém câmera e controles no vão livre entre eles.
+LARGURA_ESQ, LARGURA_DIR, MARGEM, LARGURA_RECOLHIDO = 280, 340, 12, 44
+VIDRO = 'bg-[#18181A]/90 backdrop-blur-md border border-[#2B2B2F] rounded-xl shadow-2xl'
+
 
 def _fmt_mes(m: str) -> str:
     return f"{MESES[int(m[5:7]) - 1]}/{m[:4]}" if m and len(m) >= 7 else str(m)
@@ -117,6 +123,24 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
         st.radar_mun = None
     ibge = carregar_municipios_ibge()
     estado: Dict[str, Any] = {"resumo": resumo_do_mes(dados, st.radar_mes), "mapa": None, "seq_funil": 0}
+
+    # ------------------------------------------------------------ área coberta pelos painéis
+    def _layout() -> Dict[str, int]:
+        esq = (LARGURA_ESQ if st.radar_esq_aberto else LARGURA_RECOLHIDO) + 2 * MARGEM
+        dir_ = (LARGURA_DIR if st.radar_dir_aberto else LARGURA_RECOLHIDO) + 2 * MARGEM
+        return {"topo": 0, "base": 0, "esq": esq, "dir": dir_}
+
+    def _alternar(lado: str):
+        if lado == "esq":
+            st.radar_esq_aberto = not st.radar_esq_aberto
+            painel_esq.refresh()
+        else:
+            st.radar_dir_aberto = not st.radar_dir_aberto
+            painel_dir.refresh()
+        if estado["mapa"] and st.radar_visao == "mapa":
+            estado["mapa"].enviar_layout(**_layout())
+        else:
+            centro.refresh()
 
     # ------------------------------------------------------------ sincronização
     def _recalcular():
@@ -247,12 +271,15 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
     @ui.refreshable
     def centro():
         if st.radar_visao == "mapa":
-            with ui.element('div').classes('relative w-full h-full'):
-                estado["mapa"] = MapaTerritorialNiceGUI(ctx, "mapa_radar", ao_mudar_mapa).render(p)
+            with ui.element('div').classes('absolute inset-0'):
+                # Cópia rasa: o payload vem de cache compartilhado; o layout é desta sessão.
+                estado["mapa"] = MapaTerritorialNiceGUI(ctx, "mapa_radar", ao_mudar_mapa).render({**p, "layout": _layout()})
             return
         estado["mapa"] = None
         linhas = estado["resumo"]["em_alerta"]
-        with ui.column().classes('w-full h-full p-4 overflow-y-auto custom-scroll'):
+        lay = _layout()
+        with ui.column().classes('absolute inset-0 py-3 overflow-y-auto custom-scroll').style(
+                f'padding-left:{lay["esq"]}px; padding-right:{lay["dir"]}px'):
             if not linhas:
                 ui.label('Nenhum município em alerta neste mês.').classes('text-[#71717A]')
                 return
@@ -333,7 +360,7 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
         with ui.row().classes('w-full items-center justify-between'):
             ui.button('Ranking', icon='arrow_back', color=None, on_click=lambda: selecionar(st.radar_uf, None)).props(
                 'flat dense no-caps').classes('text-[11px] text-[#71717A]')
-            ui.label(f"IBGE {cod}").classes('text-[10px] text-[#52525B]')
+            ui.label(f"IBGE {cod}").classes('text-[10px] text-[#52525B] mr-7')   # espaço para o botão de recolher
         ui.label(f"{m['nome']} / {m['uf']}").classes('text-base font-bold text-white leading-tight')
         ui.label(f"{_fmt_int(m['pop'])} hab. (Censo 2022) · {_fmt_mes(p['meses'][i])}").classes('text-[11px] text-[#71717A]')
         ui.html(
@@ -441,13 +468,45 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
         ui.button('Autuar Conluio Regional', icon='gavel', on_click=_autuar_caso).classes(
             'w-full bg-[#FF7300] hover:bg-[#E0670A] text-white text-xs font-semibold h-8 rounded-md mt-2')
 
+    # ------------------------------------------------------------ painéis de vidro
+    def _botao_recolhido(lado: str, icone: str, dica: str):
+        pos = 'left-3' if lado == "esq" else 'right-3'
+        seta = 'chevron_right' if lado == "esq" else 'chevron_left'
+        with ui.button(color=None, on_click=lambda: _alternar(lado)).props('flat dense').classes(
+                f'absolute top-3 {pos} z-20 {VIDRO} w-11 h-11').tooltip(dica):
+            with ui.column().classes('items-center gap-0'):
+                ui.icon(icone, size='17px').classes('text-[#FF7300]')
+                ui.icon(seta, size='13px').classes('text-[#71717A]')
+
+    @ui.refreshable
+    def painel_esq():
+        if not st.radar_esq_aberto:
+            _botao_recolhido("esq", 'insights', 'Abrir evolução e movimento do mês')
+            return
+        with ui.column().classes(f'absolute top-3 left-3 bottom-3 z-20 {VIDRO} p-3 gap-1 overflow-hidden no-wrap').style(
+                f'width:{LARGURA_ESQ}px'):
+            ui.button(icon='chevron_left', color=None, on_click=lambda: _alternar("esq")).props(
+                'flat dense round size=sm').classes('absolute top-2 right-2 z-10 text-[#71717A] hover:text-white').tooltip('Recolher (mais mapa)')
+            with ui.column().classes('w-full flex-1 min-h-0 overflow-y-auto custom-scroll gap-1 -mr-2 pr-2 no-wrap'):
+                coluna_esquerda()
+
+    @ui.refreshable
+    def painel_dir():
+        if not st.radar_dir_aberto:
+            nome = carregar_municipios_ibge().get(st.radar_mun, {}).get("nome") if st.radar_mun else None
+            _botao_recolhido("dir", 'location_on' if nome else 'format_list_numbered',
+                             f"Abrir {nome}" if nome else 'Abrir municípios em destaque')
+            return
+        with ui.column().classes(f'absolute top-3 right-3 bottom-3 z-20 {VIDRO} p-3 gap-2 overflow-hidden no-wrap').style(
+                f'width:{LARGURA_DIR}px'):
+            ui.button(icon='chevron_right', color=None, on_click=lambda: _alternar("dir")).props(
+                'flat dense round size=sm').classes('absolute top-2 right-2 z-10 text-[#71717A] hover:text-white').tooltip('Recolher (mais mapa)')
+            coluna_direita()
+
     # ------------------------------------------------------------ montagem
     with ui.column().classes('w-full h-full gap-0 overflow-hidden'):
         cabecalho()
-        with ui.row().classes('w-full flex-1 min-h-0 gap-0 no-wrap'):
-            with ui.column().classes('w-[280px] shrink-0 h-full p-3 gap-1 overflow-y-auto custom-scroll border-r border-[#2B2B2F] bg-[#141416]'):
-                coluna_esquerda()
-            with ui.element('div').classes('relative flex-1 min-w-0 h-full'):
-                centro()
-            with ui.column().classes('w-[340px] shrink-0 h-full p-3 gap-2 overflow-hidden border-l border-[#2B2B2F] bg-[#141416]'):
-                coluna_direita()
+        with ui.element('div').classes('relative w-full flex-1 min-h-0 overflow-hidden'):
+            centro()
+            painel_esq()
+            painel_dir()

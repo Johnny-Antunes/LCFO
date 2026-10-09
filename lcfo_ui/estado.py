@@ -54,3 +54,5 @@ class SessionState:
         self.radar_filtro = 0                         # bit do alerta (0 = todos)
         self.radar_metrica = "alerta"
         self.radar_unidade = "municipios"
+        self.radar_esq_aberto = True                  # painel de vidro da evolução (esquerda)
+        self.radar_dir_aberto = True                  # painel de vidro do ranking/praça (direita)
