@@ -5,6 +5,8 @@ Gaveta lateral maior: Entities / Add (na mesa) ou lista de Cases.
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from typing import Any, Dict
 
 from nicegui import ui
@@ -14,10 +16,17 @@ from lcfo_ui.config import (
 )
 from lcfo_ui.servicos import carregar_sketch, salvar_nos_extras_sketch
 from lcfo_ui.dados import DADOS
+from utils import formatar_cpf_cnpj, formatar_tel
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from lcfo_ui.contexto import Pagina
+
+
+def _normalizar_busca(texto: str) -> str:
+    """Maiúsculas, sem acento e só letras/dígitos: "651.981.140-20" e "65198114020" casam, "José" e "JOSE" também."""
+    sem = "".join(c for c in unicodedata.normalize("NFKD", str(texto)) if not unicodedata.combining(c))
+    return re.sub(r"[^A-Z0-9]", "", sem.upper())
 
 
 def criar_sidebar(ctx: "Pagina") -> None:
@@ -34,7 +43,7 @@ def criar_sidebar(ctx: "Pagina") -> None:
             return
         if st.sidebar_visivel:
             with ui.column().props('id=lcfo-entities-drawer').classes(
-                'h-full shrink-0 bg-[#18181A] border-r border-[#2B2B2F] p-3 overflow-y-auto custom-scroll relative'
+                'h-full shrink-0 bg-[#18181A] p-3 overflow-hidden relative no-wrap gap-0'
             ).style('width:280px;'):
 
                 if (st.sketch_ativo_id or st.dados_descoberta) and st.subtela_caso == "mesa":
@@ -42,8 +51,22 @@ def criar_sidebar(ctx: "Pagina") -> None:
                     sketch_ativo = carregar_sketch(st.sketch_ativo_id) if st.sketch_ativo_id else None
                     c_obj = next((c for c in DADOS.cluster_info
                                   if sketch_ativo and c["id"] == sketch_ativo.get("cluster_origem_id")), None)
-                    nos_base = c_obj["nodes"] if c_obj else []
+                    nos_base = list(c_obj["nodes"]) if c_obj else []
                     balde = st.nos_enriquecidos.get(identificador_caso, {"nodes": {}, "edges": {}})
+                    # Descoberta (sem célula salva): as entidades vêm do próprio df — antes a lista ficava vazia.
+                    nomes_desc: Dict[str, str] = {}
+                    if not c_obj and st.dados_descoberta is not None:
+                        df_d = st.dados_descoberta.get("df")
+                        if df_d is not None and not df_d.empty:
+                            for col, pref in (("cpf", "CPF_"), ("telefone", "TEL_"), ("placa", "PLACA_")):
+                                if col in df_d.columns:
+                                    for v in df_d[col].dropna().astype(str).str.strip().unique():
+                                        if v and v.lower() not in ("nan", "none"):
+                                            nos_base.append(pref + v)
+                            if {"cpf", "titular"} <= set(df_d.columns):
+                                for c_, n_ in zip(df_d["cpf"].astype(str), df_d["titular"].astype(str)):
+                                    if n_ and n_.lower() not in ("nan", "none"):
+                                        nomes_desc.setdefault("CPF_" + c_.strip(), n_.strip())
                     selecao_atual = st.selecao_entidades.setdefault(identificador_caso, set())
                     total_nos = len(set(nos_base) | set(balde["nodes"].keys()))
 
@@ -55,8 +78,25 @@ def criar_sidebar(ctx: "Pagina") -> None:
                         return "cpf"
 
                     def _rotulo_de_no(node_id: str) -> str:
-                        if node_id in balde["nodes"]: return balde["nodes"][node_id].get("label", node_id)
-                        return node_id.split('_', 1)[-1]
+                        return _info_no(node_id)["principal"]
+
+                    def _info_no(node_id: str) -> Dict[str, str]:
+                        """Nome (CPF) e valor formatado — do Enrich, do grafo ou da descoberta."""
+                        cru = node_id.split('_', 1)[-1]
+                        tipo = _tipo_de_no(node_id)
+                        nome, valor = "", ""
+                        if node_id in balde["nodes"]:
+                            b_ = balde["nodes"][node_id]
+                            nome, valor = b_.get("nome_titular") or "", b_.get("valor") or b_.get("label") or ""
+                        elif DADOS.G is not None and node_id in DADOS.G:
+                            a_ = DADOS.G.nodes[node_id]
+                            nome, valor = a_.get("nome_titular") or "", a_.get("valor") or ""
+                        nome = nome if nome and nome != "N/D" else nomes_desc.get(node_id, "")
+                        if not valor:
+                            valor = formatar_cpf_cnpj(cru) if tipo == "cpf" else formatar_tel(cru) if tipo == "telefone" else (
+                                f"{cru[:3]}-{cru[3:]}" if len(cru) == 7 else cru)
+                        return {"principal": nome or valor, "secundario": valor if nome else "",
+                                "busca": _normalizar_busca(f"{nome} {valor} {cru}")}
 
                     def _dict_minimo(node_id: str) -> Dict[str, Any]:
                         if node_id in balde["nodes"]: return balde["nodes"][node_id]
@@ -99,8 +139,8 @@ def criar_sidebar(ctx: "Pagina") -> None:
 
                             def _on_limpar_selecao():
                                 selecao_atual.clear()
-                                for ctx in st.contexto_grafo_ativo.values():
-                                    ctx["grafo"].sincronizar_selecao(selecao_atual)
+                                for cg in st.contexto_grafo_ativo.values():
+                                    cg["grafo"].sincronizar_selecao(selecao_atual)
                                 ctx.sidebar_container.refresh()
 
                             ui.button('Limpar Seleção', on_click=_on_limpar_selecao).props('dense').classes('flex-1 bg-[#18181A] hover:bg-[#222225] text-gray-300 text-xs border border-[#2B2B2F] rounded-md')
@@ -134,8 +174,8 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                     selecao_atual.update(todos_ids)
                                 else:
                                     selecao_atual.clear()
-                                for ctx in st.contexto_grafo_ativo.values():
-                                    ctx["grafo"].sincronizar_selecao(selecao_atual)
+                                for cg in st.contexto_grafo_ativo.values():
+                                    cg["grafo"].sincronizar_selecao(selecao_atual)
                                 ctx.sidebar_container.refresh()
 
                             ui.checkbox(
@@ -147,7 +187,7 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                 'bg-[#222225] border border-[#2B2B2F] text-[10px] text-gray-300 font-medium px-2 py-0.5 rounded shrink-0'
                             )
 
-                            ipt_busca_ent = ui.input(placeholder='Search...').props('dense outlined').classes(
+                            ipt_busca_ent = ui.input(placeholder='Nome, CPF, telefone, placa...').props('dense outlined clearable').classes(
                                 'flex-1 bg-[#141416] text-xs h-7 min-h-0 [&_.q-field__control]:h-7 [&_.q-field__control]:min-h-0 [&_.q-field__marginal]:h-7'
                             )
 
@@ -161,19 +201,33 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                             atualizar_lista_entidades(ipt_busca_ent.value)
                                         )).classes('text-xs rounded hover:bg-[#222225]')
 
-                        box_ent_list = ui.column().classes('w-full gap-1 h-[calc(100vh-215px)] overflow-y-auto custom-scroll pr-1')
+                        lbl_contagem = ui.label('').classes('text-[10px] text-[#71717A] px-0.5 mb-1')
+                        # A lista é a única área com rolagem; -mr-3 leva a barra até a borda da gaveta
+                        # (antes ela ficava entre os itens e os selos de tipo, com outra rolagem por fora).
+                        box_ent_list = ui.column().classes('w-full gap-1 flex-1 min-h-0 overflow-y-auto custom-scroll -mr-3 pr-2 no-wrap')
+                        MAX_LISTA = 300
 
                         def atualizar_lista_entidades(filtro: str = ""):
                             box_ent_list.clear()
-                            termo = (filtro or "").strip().upper()
+                            termo = _normalizar_busca(filtro or "")
+                            casam = []
+                            for n in todos_ids:
+                                tipo = _tipo_de_no(n)
+                                if st.filtro_tipo_entidade != "TODOS" and tipo.upper() != st.filtro_tipo_entidade:
+                                    continue
+                                info = _info_no(n)
+                                # Como a busca do grafo: sem pontuação nem acento, por nome, valor formatado ou dígitos.
+                                if termo and termo not in info["busca"]:
+                                    continue
+                                casam.append((n, tipo, info))
+                            casam.sort(key=lambda x: (not x[2]["secundario"], x[2]["principal"]))
+                            lbl_contagem.set_text(
+                                f"{len(casam)} de {len(todos_ids)} entidades"
+                                + (f" · mostrando {MAX_LISTA} — refine a busca" if len(casam) > MAX_LISTA else ""))
                             with box_ent_list:
-                                for n in todos_ids[:150]:
-                                    tipo = _tipo_de_no(n)
-                                    if st.filtro_tipo_entidade != "TODOS" and tipo.upper() != st.filtro_tipo_entidade:
-                                        continue
-                                    if termo and termo not in n.upper():
-                                        continue
-                                    val = _rotulo_de_no(n)
+                                if not casam:
+                                    ui.label('Nenhuma entidade encontrada.').classes('text-xs text-[#71717A] px-1 py-2')
+                                for n, tipo, info in casam[:MAX_LISTA]:
 
                                     cfg_cor = CORES_POR_TIPO.get(tipo, {"bg": "#23232A", "border": "#3A3A40"})
                                     bg_b = cfg_cor["bg"]
@@ -185,8 +239,8 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                                 selecao_atual.add(nid)
                                             else:
                                                 selecao_atual.discard(nid)
-                                            for ctx in st.contexto_grafo_ativo.values():
-                                                ctx["grafo"].sincronizar_selecao(selecao_atual)
+                                            for cg in st.contexto_grafo_ativo.values():
+                                                cg["grafo"].sincronizar_selecao(selecao_atual)
                                             ctx.sidebar_container.refresh()
 
                                         ui.checkbox(
@@ -196,18 +250,21 @@ def criar_sidebar(ctx: "Pagina") -> None:
 
                                         def _focar_no(nid=n):
                                             st.entidade_foco = nid
-                                            for ctx in st.contexto_grafo_ativo.values():
-                                                layout_atual = st.layout_por_caso.get(ctx["identificador_caso"], "organico")
-                                                novo_payload = ctx["montar_payload"](layout_atual)
-                                                ctx["grafo"].enviar_atualizacao(novo_payload)
+                                            for cg in st.contexto_grafo_ativo.values():
+                                                layout_atual = st.layout_por_caso.get(cg["identificador_caso"], "organico")
+                                                novo_payload = cg["montar_payload"](layout_atual)
+                                                cg["grafo"].enviar_atualizacao(novo_payload)
                                             ctx.sidebar_container.refresh()
 
-                                        ui.label(val).classes('text-xs font-medium cursor-pointer text-gray-200 hover:text-[#FF7300] truncate flex-1').on('click', _focar_no)
+                                        with ui.column().classes('gap-0 flex-1 min-w-0 cursor-pointer').on('click', _focar_no):
+                                            ui.label(info["principal"]).classes('text-xs font-medium text-gray-200 hover:text-[#FF7300] truncate w-full')
+                                            if info["secundario"]:
+                                                ui.label(info["secundario"]).classes('text-[10px] text-[#71717A] truncate w-full')
                                         ui.html(
                                             f'<span style="background-color:{bg_b}33 !important; color:{bd_b} !important; border:1px solid {bd_b}88 !important; font-size:9px; padding:1px 6px; border-radius:4px; font-weight:600; text-transform:uppercase;">{tipo}</span>'
                                         ).classes('shrink-0')
 
-                        ipt_busca_ent.on_value_change(lambda e: atualizar_lista_entidades(e.value))
+                        ipt_busca_ent.on_value_change(lambda e: atualizar_lista_entidades(e.value or ""))
                         atualizar_lista_entidades()
 
                     else:
@@ -238,7 +295,7 @@ def criar_sidebar(ctx: "Pagina") -> None:
 
                 else:
                     ui.label('Cases').classes('text-xs font-bold text-[#71717A] uppercase tracking-wider mb-2 px-1')
-                    with ui.column().classes('w-full gap-1 h-[calc(100vh-130px)] overflow-y-auto custom-scroll pr-1'):
+                    with ui.column().classes('w-full gap-1 flex-1 min-h-0 overflow-y-auto custom-scroll -mr-3 pr-2 no-wrap'):
                         if not DADOS.cluster_info:
                             ui.label('Nenhum dado ingerido ainda.').classes('text-xs text-[#71717A] px-1')
                         for c in DADOS.cluster_info[:50]:
@@ -251,8 +308,9 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                     ui.label(nome).classes('text-xs font-medium text-gray-200 truncate')
                                 ui.element('div').classes('w-1.5 h-1.5 rounded-full shrink-0').style(f'background-color:{cor_st};')
 
-            ui.element('div').props('id=lcfo-sidebar-handle').classes(
-                'h-full w-[5px] shrink-0 cursor-ew-resize bg-[#2B2B2F] hover:bg-[#FF7300]/60 transition-colors'
+            # Alça no mesmo estilo do divisor da tela dividida: linha de 1px com a "pega" pontilhada no meio.
+            ui.element('div').props('id=lcfo-sidebar-handle title="Arraste para ajustar a largura"').classes(
+                'lcfo-alca-lateral h-full shrink-0'
             )
             ui.run_javascript("window.lcfoRegistrarSidebarResize('lcfo-entities-drawer', 'lcfo-sidebar-handle');")
 

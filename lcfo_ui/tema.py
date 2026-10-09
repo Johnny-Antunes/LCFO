@@ -294,6 +294,21 @@ CSS_GLOBAL = """
         background-position: center;
     }
 
+    /* Alça de largura da gaveta lateral: mesma linguagem do divisor da tela dividida
+       (linha de 1px + pega pontilhada), com área de clique de 9px. */
+    .lcfo-alca-lateral { position: relative; width: 9px; cursor: ew-resize; }
+    .lcfo-alca-lateral::before {
+        content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px;
+        background: #2B2B2F; transition: background .15s;
+    }
+    .lcfo-alca-lateral:hover::before { background: #FF7300; }
+    .lcfo-alca-lateral::after {
+        content: ''; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+        width: 3px; height: 32px; pointer-events: none;
+        background-image: radial-gradient(circle, #55555A 1.4px, transparent 1.4px);
+        background-size: 3px 7px; background-repeat: repeat-y; background-position: center;
+    }
+
     .custom-scroll::-webkit-scrollbar { width: 5px; height: 5px; }
     .custom-scroll::-webkit-scrollbar-track { background: transparent; }
     .custom-scroll::-webkit-scrollbar-thumb { background: #2B2B2F; border-radius: 999px; }

@@ -124,3 +124,31 @@ async def test_rail_destaca_a_tela_clicada(user: User, icone: str) -> None:
     assert _ativos_do_rail(user) == {"folder_open"}
     await _clicar(user, [b for b in _botoes_com_icone(user, icone) if "w-9" in b.classes])
     assert _ativos_do_rail(user) == {icone}
+
+
+async def test_entities_nome_busca_e_selecao(user: User) -> None:
+    """Regressão: marcar/focar uma entidade quebrava (o laço sobrescrevia ctx). Busca por nome e por CPF formatado."""
+    from lcfo_ui.dados import DADOS
+    await _abrir_primeira_mesa(user)
+    cluster = DADOS.cluster_info[0]
+    cpf_no = next(n for n in cluster["nodes"] if n.startswith("CPF_") and DADOS.G.nodes[n].get("nome_titular") not in ("", "N/D"))
+    nome = DADOS.G.nodes[cpf_no]["nome_titular"]
+    await user.should_see("entidades", retries=50)
+    # Os primeiros da lista são titulares com nome, com o CPF formatado embaixo (não só os dígitos).
+    import re as _re
+    assert any(_re.fullmatch(r"\d{3}\.\d{3}\.\d{3}-\d{2}", getattr(e, "text", "") or "") for e in user.find(ui.label).elements)
+
+    campo = next(e for e in user.find(ui.input).elements if (e.props.get("placeholder") or "").startswith("Nome, CPF"))
+    campo.value = nome.split()[0].lower()                                   # parte do nome, minúsculas
+    await asyncio.sleep(0.1)
+    await user.should_see(nome)
+    campo.value = DADOS.G.nodes[cpf_no]["valor"]                            # CPF com pontos e traço
+    await asyncio.sleep(0.1)
+    await user.should_see(nome)
+    await user.should_see("1 de ")
+
+    caixas = [c for c in user.find(ui.checkbox).elements]
+    await _clicar(user, caixas[-1:])                                        # marca a entidade listada
+    await user.should_see("1 selecionado(s)", retries=20)
+    await _clicar(user, list(user.find("Limpar Seleção").elements))
+    await user.should_not_see("1 selecionado(s)", retries=20)
