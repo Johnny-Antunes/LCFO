@@ -85,12 +85,15 @@ def criar_navbar(ctx: "Pagina") -> None:
         with ui.row().classes('items-center justify-end gap-3 flex-1 h-full no-wrap'):
             @ui.refreshable
             def navbar_acoes():
-                if st.caso_ativo_id and st.subtela_caso == "mesa":
+                # Mesa de sketch ou de descoberta: a tela dividida vale para as duas; as notas
+                # (pareceres) só existem para casos já autuados.
+                if (st.caso_ativo_id or st.dados_descoberta) and st.subtela_caso == "mesa":
                     with ui.row().classes('items-center gap-2 h-7 my-auto no-wrap'):
-                        ui.switch('Toggle notes (Ctrl+L)', value=st.mostrar_notas, on_change=lambda e: (
-                            setattr(st, 'mostrar_notas', e.value), ctx.workspace.refresh()
-                        )).props('dense color=orange').classes('text-xs text-gray-300 my-0')
-                        ui.separator().props('vertical').classes('bg-[#2B2B2F] mx-1 h-4 self-center')
+                        if st.caso_ativo_id:
+                            ui.switch('Notas (Ctrl+L)', value=st.mostrar_notas, on_change=lambda e: (
+                                setattr(st, 'mostrar_notas', e.value), ctx.workspace.refresh()
+                            )).props('dense color=orange').classes('text-xs text-gray-300 my-0')
+                            ui.separator().props('vertical').classes('bg-[#2B2B2F] mx-1 h-4 self-center')
                         ui.button(icon='vertical_split', color=None, on_click=lambda: (
                             setattr(st, 'cockpit_ativo', not st.cockpit_ativo), ctx.workspace.refresh()
                         )).props('flat dense round').classes(

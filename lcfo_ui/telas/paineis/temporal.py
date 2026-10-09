@@ -13,7 +13,7 @@ from lcfo_ui.telas.contexto_mesa import ContextoMesa
 
 def render(m: ContextoMesa, lado: str) -> None:
     df_dados = m.df_dados
-    with ui.column().classes('w-full h-full pt-14 px-8'):
+    with ui.column().classes('w-full h-full pt-2 px-8'):
         df_t = df_dados.copy()
         if "data" in df_t.columns and not df_t.empty:
             df_t["mes"] = pd.to_datetime(df_t["data"], errors="coerce").dt.strftime("%Y-%m")

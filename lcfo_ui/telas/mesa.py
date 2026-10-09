@@ -4,12 +4,16 @@ Mesa de análise do sketch / descoberta: HUD, promoção, toolbar, cockpit e not
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Dict
 
 import pandas as pd
 from nicegui import run, ui
 
-from lcfo_ui.config import OPCOES_TOOLBAR, ICONE_TOOLBAR, CLASSE_MENU_PADRAO, ALTURA_HUD_COCKPIT
+from lcfo_ui.config import (
+    OPCOES_TOOLBAR, ICONE_TOOLBAR, CLASSE_MENU_PADRAO, ALTURA_HUD_COCKPIT, ALTURA_HUD_MESA,
+    ALTURA_PROMOVER, ALTURA_CHIP_SPLIT, PAINEIS_TELA_CHEIA,
+)
 from lcfo_ui.servicos import (
     consultar_detalhes_caso, carregar_dados_caso, promover_descoberta_para_caso, vincular_caso_e_entidades, anexar_descoberta_a_caso_existente, criar_sketch, listar_sketches_do_caso, carregar_sketch, calcular_score_caso_em_cache,
 )
@@ -317,38 +321,42 @@ def render(ctx: "Pagina") -> None:
                                 f"lcfo-dock-btn {'lcfo-dock-btn-active' if ativo_opc else ''}"
                             ).tooltip(opc)
 
-            if not st.cockpit_ativo:
-                # h-full + mt-16 fazia o painel passar 64px do fundo da tela (rodapé cortado: legenda e
-                # zoom do mapa ficavam colados na borda). Painéis de tela cheia (grafo, mapa) ignoram
-                # este contêiner e se posicionam por absolute inset-0, atrás do HUD.
-                with ui.element('div').classes('w-full h-[calc(100%-4rem)] mt-16'):
-                    renderizar_painel_interno(st.painel_unico, lado="unico")
-            else:
-                # Tela dividida: o dock fica oculto, então só o HUD (~ALTURA_HUD_COCKPIT px) precisa ser
-                # vencido; antes eram 68px de margem + 32px de cabeçalho + 56px de padding do painel, e o
-                # fundo ainda estourava a tela. Margem e altura agora somam exatamente a tela.
-                with ui.splitter(value=st.cockpit_proporcao, on_change=lambda e: setattr(st, 'cockpit_proporcao', e.value)).classes('w-full').style(
-                    f'margin-top:{ALTURA_HUD_COCKPIT}px; height:calc(100% - {ALTURA_HUD_COCKPIT}px)'
-                ) as splitter:
-                    with splitter.before:
-                        with ui.row().classes('viewport-header'):
-                            with ui.button(f"{st.painel_esquerdo[:15]} ⌵", color=None).props('flat dense no-caps').classes('text-xs font-semibold text-[#FF7300]'):
-                                with ui.menu().classes(CLASSE_MENU_PADRAO):
-                                    for opc in OPCOES_TOOLBAR:
-                                        ui.menu_item(opc, on_click=lambda o=opc: (setattr(st, 'painel_esquerdo', o), ctx.workspace.refresh())).classes('text-xs rounded-md hover:bg-[#222225]')
-                            ui.button(icon='close', color=None, on_click=lambda: (setattr(st, 'cockpit_ativo', False), ctx.workspace.refresh())).props('flat dense round size=xs').classes('text-[#71717A] hover:text-white').tooltip('Fechar painel')
-                        with ui.element('div').classes('w-full h-[calc(100%-32px)]'):
-                            renderizar_painel_interno(st.painel_esquerdo, lado="esq")
+            # Área livre do topo: HUD (+ dock no painel único, + barra "Promover" numa descoberta,
+            # + chip de seleção em cada metade da tela dividida). Painéis de tela cheia (grafo, mapa)
+            # passam por trás do HUD e só posicionam câmera/controles abaixo disso; os demais
+            # começam abaixo dessa altura. Uma única conta, em vez de margens empilhadas.
+            extra_promover = 0 if dossie_persistido else ALTURA_PROMOVER
 
-                    with splitter.after:
-                        with ui.row().classes('viewport-header'):
-                            with ui.button(f"{st.painel_direito[:15]} ⌵", color=None).props('flat dense no-caps').classes('text-xs font-semibold text-[#FF7300]'):
-                                with ui.menu().classes(CLASSE_MENU_PADRAO):
-                                    for opc in OPCOES_TOOLBAR:
-                                        ui.menu_item(opc, on_click=lambda o=opc: (setattr(st, 'painel_direito', o), ctx.workspace.refresh())).classes('text-xs rounded-md hover:bg-[#222225]')
-                            ui.button(icon='close', color=None, on_click=lambda: (setattr(st, 'cockpit_ativo', False), ctx.workspace.refresh())).props('flat dense round size=xs').classes('text-[#71717A] hover:text-white').tooltip('Fechar painel')
-                        with ui.element('div').classes('w-full h-[calc(100%-32px)]'):
-                            renderizar_painel_interno(st.painel_direito, lado="dir")
+            def area_painel(nome_painel: str, lado: str, topo_livre: int):
+                mm = replace(m, topo_livre=topo_livre)
+                if nome_painel in PAINEIS_TELA_CHEIA:
+                    renderizar_painel(mm, nome_painel, lado)
+                else:
+                    with ui.element('div').classes('absolute inset-0').style(f'padding-top:{topo_livre + 8}px'):
+                        renderizar_painel(mm, nome_painel, lado)
+
+            if not st.cockpit_ativo:
+                area_painel(st.painel_unico, "unico", ALTURA_HUD_MESA + extra_promover)
+            else:
+                topo_split = ALTURA_HUD_COCKPIT + extra_promover
+                with ui.splitter(value=st.cockpit_proporcao, on_change=lambda e: setattr(st, 'cockpit_proporcao', e.value)).classes(
+                        'absolute inset-0') as splitter:
+                    for metade, lado, attr in [(splitter.before, "esq", "painel_esquerdo"), (splitter.after, "dir", "painel_direito")]:
+                        with metade:
+                            with ui.element('div').classes('relative w-full h-full overflow-hidden'):
+                                area_painel(getattr(st, attr), lado, topo_split + ALTURA_CHIP_SPLIT)
+                                # Seletor de painel: chip de vidro logo abaixo do HUD (antes, uma barra de 32px
+                                # na largura toda, que somada às margens empurrava o conteúdo para baixo).
+                                with ui.row().classes('lcfo-panel absolute left-3 z-30 items-center gap-0 px-1 py-0.5 no-wrap').style(
+                                        f'top:{topo_split + 4}px'):
+                                    with ui.button(f"{getattr(st, attr)} ⌵", color=None).props('flat dense no-caps').classes(
+                                            'text-xs font-semibold text-[#FF7300]'):
+                                        with ui.menu().classes(CLASSE_MENU_PADRAO):
+                                            for opc in OPCOES_TOOLBAR:
+                                                ui.menu_item(opc, on_click=lambda o=opc, a=attr: (setattr(st, a, o), ctx.workspace.refresh())).classes(
+                                                    'text-xs rounded-md hover:bg-[#222225]')
+                                    ui.button(icon='close', color=None, on_click=lambda: (setattr(st, 'cockpit_ativo', False), ctx.workspace.refresh())).props(
+                                        'flat dense round size=xs').classes('text-[#71717A] hover:text-white').tooltip('Voltar a um painel só')
 
         if st.mostrar_notas and dossie_persistido:
             ui.element('div').props('id=lcfo-notes-handle').classes(

@@ -55,7 +55,7 @@ async def _abrir_primeira_mesa(user: User) -> None:
     await user.should_see("Sketches (")
     # Primeiro sketch -> mesa
     await _clicar(user, _elementos_clicaveis_com_classe(user, ui.element, "cursor-pointer")[:1])
-    await user.should_see("Toggle notes (Ctrl+L)")
+    await user.should_see("Notas (Ctrl+L)")
     # 1ª abertura prepara os dados numa thread (spinner) e depois redesenha
     await user.should_not_see("Montando a mesa", retries=300)
     await user.should_see("FRAUD SCORE", retries=50)
@@ -91,14 +91,14 @@ async def test_overview_e_todos_os_paineis_da_mesa(user: User, monkeypatch: pyte
     assert set(renderizados) == set(PAINEIS), f"painéis não renderizados: {set(PAINEIS) - set(renderizados)}"
     # Cockpit (tela dividida) e painel de notas
     await _clicar(user, _botoes_com_icone(user, "vertical_split"))
-    await user.should_see("Toggle notes (Ctrl+L)")
+    await user.should_see("Notas (Ctrl+L)")
 
 
 async def test_atalhos_de_painel_lateral(user: User) -> None:
     await _abrir_primeira_mesa(user)
     await _clicar(user, _botoes_com_icone(user, "menu_open"))   # esconde a sidebar
     await _clicar(user, _botoes_com_icone(user, "menu_open"))   # mostra de novo
-    await user.should_see("Toggle notes (Ctrl+L)")
+    await user.should_see("Notas (Ctrl+L)")
 
 
 async def test_simular_correcao_de_datas_pela_tela(user: User) -> None:

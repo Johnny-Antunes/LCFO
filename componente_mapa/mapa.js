@@ -127,6 +127,15 @@ function definirLayout(l) {
   agendarAjusteControles();
 }
 
+/** Linha do tempo estreita (tela dividida): os rótulos dos meses se atropelavam ("setoutnovdez...").
+ *  Mantém um a cada N (mais o último) com ~30 px por rótulo; visibility preserva o espaçamento. */
+function rarearMarcasDoTempo() {
+  const marcas = $('marcas'), n = marcas?.children.length || 0;
+  if (!n) return;
+  const passo = Math.max(1, Math.ceil(n * 30 / Math.max(1, marcas.clientWidth)));
+  [...marcas.children].forEach((s, i) => { s.style.visibility = (i % passo === 0 || i === n - 1) ? '' : 'hidden'; });
+}
+
 /** No máx. uma medição por quadro, depois de tudo o que mexe no topo (layout, migalhas, controles). */
 function agendarAjusteControles() {
   if (S.ajustePendente) return;
@@ -137,6 +146,7 @@ function agendarAjusteControles() {
 /** Faixa livre estreita (painéis do app abertos dos dois lados): os botões de modo, que ficam no topo
  *  à direita, colidiam com as migalhas/busca à esquerda. Nesse caso descem para uma segunda linha. */
 function ajustarControles() {
+  rarearMarcasDoTempo();
   const quadroEl = $('quadro'), topo = document.querySelector('.topo'), modos = document.querySelector('.modos');
   if (!topo || !modos) return;
   quadroEl.classList.remove('modos-abaixo');

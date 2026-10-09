@@ -14,7 +14,7 @@ from lcfo_ui.telas.contexto_mesa import ContextoMesa
 
 def render(m: ContextoMesa, lado: str) -> None:
     df_dados = m.df_dados
-    with ui.column().classes('w-full h-full pt-14 px-8 overflow-y-auto custom-scroll'):
+    with ui.column().classes('w-full h-full pt-2 px-8 overflow-y-auto custom-scroll'):
         cols = [c for c in ["data", "id_assistencia", "titular", "cpf", "telefone", "placa", "servico", "cidade", "uf", "empresa_cliente"] if c in df_dados.columns]
         if cols and not df_dados.empty:
             with ui.element('div').classes('w-full').style('max-height: calc(100vh - 220px); overflow: auto;'):

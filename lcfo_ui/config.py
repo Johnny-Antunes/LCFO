@@ -64,6 +64,9 @@ ICONE_TOOLBAR = {
 ALTURA_HUD_MESA = 112          # HUD + dock de painéis (um painel só)
 ALTURA_HUD_COCKPIT = 60        # HUD apenas (tela dividida: o dock fica oculto)
 LARGURA_PAINEL_MAPA = 280      # painel flutuante "Municípios do caso"
+ALTURA_PROMOVER = 52          # barra "Promover a Novo Caso..." (só na mesa de uma descoberta)
+ALTURA_CHIP_SPLIT = 40        # chip de seleção de painel de cada metade da tela dividida
+PAINEIS_TELA_CHEIA = {"Grafo de Vínculos", "Radar Territorial (Mapa)"}   # passam por trás do HUD
 
 LABELS_FILTRO_TIPO = {"TODOS": "Todos", "CPF": "CPF", "TELEFONE": "Telefone", "PLACA": "Placa"}
 CLASSE_MENU_PADRAO = 'bg-[#18181A]/95 backdrop-blur-lg border border-[#2B2B2F] p-2 rounded-xl shadow-2xl'

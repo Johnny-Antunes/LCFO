@@ -23,7 +23,7 @@ def render(m: ContextoMesa, lado: str) -> None:
     cpfs = m.cpfs
     tels = m.tels
     placas = m.placas
-    with ui.column().classes('w-full h-full pt-14 px-8 overflow-y-auto custom-scroll'):
+    with ui.column().classes('w-full h-full pt-2 px-8 overflow-y-auto custom-scroll'):
         if not dossie_persistido:
             ui.label('Expansão habilitada em sketches oficiais autuados. Use o painel superior para promover esta descoberta.').classes('text-xs text-[#71717A]')
         elif not cluster_obj:

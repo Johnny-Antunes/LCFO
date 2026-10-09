@@ -36,18 +36,18 @@ def render(m: ContextoMesa, lado: str) -> None:
     st = ctx.st
     payload = montar_payload_mapa_caso(df_dados)
     if not payload["municipios"]:
-        with ui.column().classes('w-full h-full pt-14 px-8'):
+        with ui.column().classes('w-full h-full pt-2 px-8'):
             ui.label('Sem municípios identificáveis nas ocorrências deste caso.').classes('text-[#71717A]')
         return
 
     ibge = carregar_municipios_ibge()
     total = sum(d["v"][-1] for d in payload["municipios"].values()) or 1   # v = acumulado; o último é o total
-    estado: Dict[str, Any] = {"uf": None, "mun": None, "mapa": None, "aberta": st.mapa_lista_aberta}
 
     # Painel único: o mapa passa por trás do HUD e do dock (topo coberto). Tela dividida: o painel
     # já começa abaixo do cabeçalho de cada metade, nada cobre o topo.
     unico = lado == "unico"
-    topo = ALTURA_HUD_MESA if unico else 0
+    estado: Dict[str, Any] = {"uf": None, "mun": None, "mapa": None, "aberta": st.mapa_lista_aberta if unico else False}   # metade da tela: lista começa recolhida
+    topo = m.topo_livre or (ALTURA_HUD_MESA if unico else 0)
 
     def inset_direito() -> int:
         return (LARGURA_PAINEL_MAPA + MARGEM_PAINEL) if estado["aberta"] else (LARGURA_CHIP + MARGEM_PAINEL)
@@ -144,6 +144,6 @@ def render(m: ContextoMesa, lado: str) -> None:
 
     # O contêiner é posicionado: o iframe do mapa (absolute inset-0) e o painel ficam relativos a ele.
     # Painel único: absolute inset-0 relativo à área da mesa = tela cheia atrás do HUD, como o grafo.
-    with ui.element('div').classes('absolute inset-0' if unico else 'relative w-full h-full'):
+    with ui.element('div').classes('absolute inset-0'):
         estado["mapa"] = MapaTerritorialNiceGUI(ctx, f"mapa_caso_{m.identificador_caso}_{lado}", ao_mudar_mapa).render(payload)
         painel()

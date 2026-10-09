@@ -20,7 +20,7 @@ def render(m: ContextoMesa, lado: str) -> None:
     dossie_persistido = m.dossie_persistido
     cluster_obj = m.cluster_obj
     df_dados = m.df_dados
-    with ui.column().classes('w-full h-full pt-14 px-8 pb-8 overflow-y-auto custom-scroll max-w-4xl gap-2'):
+    with ui.column().classes('w-full h-full pt-2 px-8 pb-8 overflow-y-auto custom-scroll max-w-4xl gap-2'):
         if not dossie_persistido:
             ui.label('Disponível apenas para sketches oficiais.').classes('text-[#71717A]')
         else:

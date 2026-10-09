@@ -37,3 +37,6 @@ class ContextoMesa:
     vis_nodes: List[Dict[str, Any]]
     vis_edges: List[Dict[str, Any]]
     hub_id: Optional[str]
+    # Altura (px) do topo coberta pelo HUD flutuante (+ dock / barra Promover / chip da tela dividida).
+    # Painéis de tela cheia passam por trás e só posicionam câmera/controles abaixo disso.
+    topo_livre: int = 0
