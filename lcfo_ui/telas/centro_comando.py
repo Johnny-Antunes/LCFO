@@ -164,7 +164,8 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
     def ao_mudar_mapa(valor: Dict[str, Any]):
         tipo = valor.get("tipo")
         if tipo == "mapa_pronto":
-            estado["mapa"].enviar_estado(st.radar_uf, st.radar_mun, st.radar_mes, st.radar_metrica, st.radar_unidade)
+            estado["mapa"].enviar_estado(st.radar_uf, st.radar_mun, st.radar_mes, st.radar_metrica, st.radar_unidade,
+                                         filtro=st.radar_filtro)
             return
         if tipo != "mapa_estado":
             return
@@ -299,6 +300,13 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
         else:
             _ranking()
 
+    def _filtrar(bit: int):
+        """Pílula de categoria: filtra o ranking e repinta o mapa (só quem disparou o alerta fica na escala)."""
+        st.radar_filtro = bit
+        coluna_direita.refresh()
+        if estado["mapa"] and st.radar_visao == "mapa":
+            estado["mapa"].enviar_estado(st.radar_uf, st.radar_mun, st.radar_mes, filtro=bit)
+
     def _ranking():
         linhas = estado["resumo"]["em_alerta"]
         if st.radar_uf:
@@ -319,7 +327,7 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
                     'flat dense no-caps').classes('text-[11px] text-[#71717A]')
         with ui.row().classes('w-full gap-1 flex-wrap'):
             for bit, rot in FILTROS:
-                ui.button(rot, color=None, on_click=lambda b=bit: (setattr(st, 'radar_filtro', b), coluna_direita.refresh())).props(
+                ui.button(rot, color=None, on_click=lambda b=bit: _filtrar(b)).props(
                     'flat dense no-caps').classes(f"{CLASSE_PILULA} {PILULA_ATIVA if st.radar_filtro == bit else PILULA_INATIVA}")
         with ui.row().classes('w-full gap-1'):
             for chave, rot in ORDENS:
@@ -342,7 +350,7 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
 
             if not st.radar_uf:
                 por_uf: Dict[str, int] = {}
-                for l in estado["resumo"]["em_alerta"]:
+                for l in linhas:                    # já filtradas pela pílula: estados coerentes com o mapa
                     por_uf[l["uf"]] = por_uf.get(l["uf"], 0) + 1
                 if por_uf:
                     ui.label('Estados').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider mt-3')

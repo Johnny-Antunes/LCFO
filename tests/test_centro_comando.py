@@ -156,3 +156,23 @@ async def test_autuacao_por_modalidade(user: User, dados_sinteticos, monkeypatch
     df = _ctx_da_sessao(user).st.dados_descoberta["df"]
     assert len(df) > 0 and set(df["servico"].map(classificar_modalidade)) == {"auto"}
     assert "Auto / Guincho" in _ctx_da_sessao(user).st.dados_descoberta["resumo"]["alvo_buscado"]
+
+
+async def test_pilula_de_filtro_repinta_o_mapa(user: User, dados_sinteticos, monkeypatch: pytest.MonkeyPatch) -> None:
+    from lcfo_ui import mapa as mapa_mod
+    from lcfo_ui.telas import centro_comando
+    enviados = []
+    monkeypatch.setattr(centro_comando, "montar_dados_mapa_radar", lambda: dados_sinteticos)
+    monkeypatch.setattr(mapa_mod.MapaTerritorialNiceGUI, "enviar_estado",
+                        lambda self, *a, **k: enviados.append(k.get("filtro")))
+    await user.open("/")
+    await _clicar(user, _botoes_com_icone(user, "dashboard"))
+    await user.should_see("Municípios em destaque", retries=300)
+    await _clicar(user, _botoes_com_icone(user, "map"))           # outro teste pode ter deixado na Tabela
+    await _esperar(user)
+    await _clicar(user, [b for b in user.find(ui.button).elements if b.text == "Pet"])
+    await _esperar(user)
+    assert enviados and enviados[-1] == 2                     # bit Pet vai para o mapa (cinza para o resto)
+    await _clicar(user, [b for b in user.find(ui.button).elements if b.text == "Todos"])
+    await _esperar(user)
+    assert enviados[-1] == 0

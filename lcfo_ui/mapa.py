@@ -64,10 +64,10 @@ class MapaTerritorialNiceGUI:
         """)
 
     def enviar_estado(self, uf: Optional[str], municipio: Optional[str], mes: Optional[int],
-                      metrica: Optional[str] = None, unidade: Optional[str] = None) -> None:
-        """Sincroniza o mapa com o Python (lista clicada, mês do gráfico...). Não gera eco."""
+                      metrica: Optional[str] = None, unidade: Optional[str] = None, filtro: Optional[int] = None) -> None:
+        """Sincroniza o mapa com o Python (lista clicada, mês do gráfico, filtro de alerta...). Não gera eco."""
         msg = json.dumps({"type": "lcfo:mapa_estado", "uf": uf, "municipio": municipio, "mes": mes,
-                          "metrica": metrica, "unidade": unidade})
+                          "metrica": metrica, "unidade": unidade, "filtro": filtro})
         ui.run_javascript(f"""
             (function() {{
                 const el = document.getElementById('{self.iframe_id}');

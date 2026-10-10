@@ -36,6 +36,7 @@ const NOME_UF = {
   RS: 'Rio Grande do Sul', RO: 'Rondônia', RR: 'Roraima', SC: 'Santa Catarina', SP: 'São Paulo', SE: 'Sergipe', TO: 'Tocantins',
 };
 const UNIDADES = { estados: 'Estados', municipios: 'Municípios', bolhas: 'Bolhas' };
+const ROTULO_FILTRO = { 1: 'Explosão', 2: 'Pet', 4: 'Residencial', 8: 'Watchlist', 16: 'Sem histórico' };
 const MARCADORES = { circulos: 'Círculos', area: 'Só área' };   // mapa do caso
 const METRICAS = { alerta: 'Alerta', volume: 'Volume', desvio: 'Desvio', taxa: 'Taxa /10 mil' };
 const CAMERA_MS = 480, ARRASTE_MIN = 5, PASSO_ZOOM = 1.55, PLAY_MS = 1100;
@@ -103,7 +104,9 @@ function definirPayload(p) {
 }
 
 /** Estado vindo do Python ou de um clique. */
-function aplicarEstado({ uf = S.uf, municipio = S.municipio?.id || null, mes = S.mes, metrica, unidade }, emitir) {
+function aplicarEstado({ uf = S.uf, municipio = S.municipio?.id || null, mes = S.mes, metrica, unidade, filtro }, emitir) {
+  // Filtro de categoria de alerta vindo das pílulas do Centro de Comando (bit; 0 = todos).
+  if (filtro !== undefined && filtro !== null && +filtro !== (S.filtro || 0)) { S.filtro = +filtro || 0; S.cache = null; S.sujo = true; }
   const novoMun = municipio ? S.geo.porId.get(String(municipio)) || null : null;
   const novaUf = novoMun ? novoMun.uf : (uf || null);
   const mudouLugar = novaUf !== S.uf || (novoMun?.id || null) !== (S.municipio?.id || null);
@@ -189,10 +192,12 @@ function dadosDoMes() {
     const g = geo.porId.get(cod); if (!g) continue;
     const reg = { id: cod, nome: g.nome, uf: g.uf, pop: g.populacao, v: d.v[i] || 0, n: d.n ? (d.n[i] || 0) : 0, bits: d.a[i] || 0, media: d.m[i], razao: d.r[i] };
     reg.taxa = reg.pop ? reg.v / reg.pop * 1e4 : 0;
+    // Com filtro de categoria ativo, quem não disparou aquele alerta sai da escala (cinza neutro).
+    reg.foraDoFiltro = !!S.filtro && !(reg.bits & S.filtro);
     mun.set(cod, reg);
     const e = uf[g.uf] ||= { id: g.uf, nome: NOME_UF[g.uf] || g.uf, uf: g.uf, v: 0, nAlerta: 0, bits: 0, pop: geo.ufs[g.uf]?.populacao || 0 };
     e.v += reg.v;
-    if (reg.bits) { e.nAlerta++; e.bits |= reg.bits; }
+    if (reg.bits && !reg.foraDoFiltro) { e.nAlerta++; e.bits |= reg.bits; }
   }
   for (const e of Object.values(uf)) {
     const s = S.serieUF[e.uf] || [];
@@ -200,10 +205,12 @@ function dadosDoMes() {
     e.media = hist.length ? hist.reduce((a, b) => a + b, 0) / hist.length : null;
     e.razao = e.media ? e.v / e.media : null;
     e.taxa = e.pop ? e.v / e.pop * 1e4 : 0;
+    e.foraDoFiltro = !!S.filtro && !e.nAlerta;
   }
   const porMun = S.uf || S.unidade !== 'estados';
   const lista = porMun ? [...mun.values()].filter(m => !S.uf || m.uf === S.uf) : Object.values(uf);
-  const cortes = S.metrica === 'volume' ? C.quantis(lista.map(x => x.v)) : S.metrica === 'taxa' ? C.quantis(lista.map(x => x.taxa)) : null;
+  const naEscala = S.filtro ? lista.filter(x => !x.foraDoFiltro) : lista;   // quantis só de quem bate no filtro
+  const cortes = S.metrica === 'volume' ? C.quantis(naEscala.map(x => x.v)) : S.metrica === 'taxa' ? C.quantis(naEscala.map(x => x.taxa)) : null;
   S.cache = { mun, uf, porMun, lista, cortes, baldes: null, legenda: null, emAlerta: null, bolhas: null };
   return S.cache;
 }
@@ -211,6 +218,7 @@ function dadosDoMes() {
 /** Cor e índice de faixa (para a legenda) de um município ou UF no mês. */
 function faixa(reg, ehUf) {
   if (!reg || (!reg.v && !reg.bits)) return { cor: C.VAZIO, f: -1 };
+  if (reg.foraDoFiltro) return { cor: C.NEUTRO_FILTRO, f: -3 };
   const { cortes } = dadosDoMes();
   switch (S.metrica) {
     case 'alerta': {
@@ -250,7 +258,7 @@ function baldesDe(dm) {
 }
 
 function emAlertaDe(dm) {
-  return dm.emAlerta ||= [...dm.mun.values()].filter(r => r.bits).sort((a, b) => C.severidade(a.bits) - C.severidade(b.bits));
+  return dm.emAlerta ||= [...dm.mun.values()].filter(r => r.bits && !r.foraDoFiltro).sort((a, b) => C.severidade(a.bits) - C.severidade(b.bits));
 }
 
 function faixasDaLegenda() {
@@ -275,6 +283,11 @@ function faixasDaLegenda() {
   for (const x of lista) {
     const { f } = faixa(x, !porMun);
     if (f >= 0 && out[f]) { out[f].n++; out[f].v += x.v; }
+  }
+  if (S.filtro) {
+    const fora = { rotulo: `fora do filtro (${ROTULO_FILTRO[S.filtro] || S.filtro})`, cor: C.NEUTRO_FILTRO, n: 0, v: 0 };
+    for (const x of lista) if (x.foraDoFiltro && (x.v || x.bits)) { fora.n++; fora.v += x.v; }
+    out.push(fora);
   }
   return (dm.legenda = out.map(b => ({ ...b, parcela: b.v / tot })));
 }
@@ -772,7 +785,8 @@ function montarLegenda(caso) {
   const cab = document.createElement('div'); cab.className = 'legenda-cab';
   const titulo = document.createElement('div'); titulo.className = 'legenda-titulo';
   const comMes = !caso || S.payload.meses.length > 1;
-  titulo.textContent = `${METRICAS[S.metrica]} · ${dm.porMun ? 'municípios' : 'estados'}${comMes ? ' · ' + fmtMes(S.payload.meses[S.mes]) : ''}`;
+  titulo.textContent = `${METRICAS[S.metrica]} · ${dm.porMun ? 'municípios' : 'estados'}${comMes ? ' · ' + fmtMes(S.payload.meses[S.mes]) : ''}`
+    + (S.filtro ? ` · filtro: ${ROTULO_FILTRO[S.filtro] || S.filtro}` : '');
   const alternar = document.createElement('button');
   alternar.className = 'legenda-alternar'; alternar.textContent = recolhida ? '▸' : '▾';
   alternar.title = recolhida ? 'Mostrar a legenda' : 'Recolher a legenda'; alternar.setAttribute('aria-expanded', String(!recolhida));
