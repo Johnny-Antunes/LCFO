@@ -1927,14 +1927,16 @@ def marcar_entidades_conhecidas(cpfs, tels, placas) -> Dict[str, set]:
     conn = get_db_connection()
     try:
         for pref, col, valores in grupos:
-            if not valores:
-                continue
-            marc = ",".join("?" * len(valores))
-            for r in conn.execute(f"SELECT DISTINCT {col} FROM assistencias WHERE {col} IN ({marc})", valores):
-                res["blacklist"].add(f"{pref}_{r[0]}")
-            for r in conn.execute(f"SELECT DISTINCT valor FROM entidades_suspeitas WHERE tipo = ? AND valor IN ({marc}) "
-                                  "AND COALESCE(status, '') != 'Removido'", [tipo_mestra[pref], *valores]):
-                res["base_mestra"].add(f"{pref}_{r[0]}")
+            # Em lotes: o funil por modalidade marca todas as entidades da praça (podem ser milhares,
+            # acima do limite de parâmetros do SQLite numa só consulta).
+            for i in range(0, len(valores), 500):
+                lote = valores[i:i + 500]
+                marc = ",".join("?" * len(lote))
+                for r in conn.execute(f"SELECT DISTINCT {col} FROM assistencias WHERE {col} IN ({marc})", lote):
+                    res["blacklist"].add(f"{pref}_{r[0]}")
+                for r in conn.execute(f"SELECT DISTINCT valor FROM entidades_suspeitas WHERE tipo = ? AND valor IN ({marc}) "
+                                      "AND COALESCE(status, '') != 'Removido'", [tipo_mestra[pref], *lote]):
+                    res["base_mestra"].add(f"{pref}_{r[0]}")
         return res
     finally:
         conn.close()

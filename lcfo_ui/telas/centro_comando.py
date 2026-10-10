@@ -23,7 +23,7 @@ from nicegui import run, ui
 from lcfo_ui.mapa import MapaTerritorialNiceGUI
 from lcfo_ui.servicos import (
     carregar_municipios_ibge, extrair_top_infratores_municipio, marcar_entidades_conhecidas,
-    montar_dados_mapa_radar, resumo_do_mes,
+    montar_dados_mapa_radar, resumo_do_mes, resumir_ocorrencias, classificar_modalidade, MODALIDADES,
 )
 from lcfo_ui.util_ui import sanitizar_df_para_tabela
 
@@ -394,25 +394,47 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
                 cidade_banco=info["cidade_banco"], grafias=info["grafias"])
             conhecidas = {"blacklist": set(), "base_mestra": set()}
             if dados_inf["total_ocorrencias"]:
-                conhecidas = await run.io_bound(
-                    marcar_entidades_conhecidas,
-                    list(dados_inf["top_cpfs"]["cpf"]) if not dados_inf["top_cpfs"].empty else [],
-                    list(dados_inf["top_tels"]["telefone"]) if not dados_inf["top_tels"].empty else [],
-                    list(dados_inf["top_placas"]["placa"]) if not dados_inf["top_placas"].empty else [])
+                # Todas as entidades da praça (não só o top geral): o top muda conforme as modalidades marcadas.
+                df_c = dados_inf["df_completo"]
+                distintos = lambda col: sorted({str(v).strip() for v in df_c[col].dropna() if str(v).strip()}) if col in df_c.columns else []
+                conhecidas = await run.io_bound(marcar_entidades_conhecidas, distintos("cpf"), distintos("telefone"), distintos("placa"))
             if box.is_deleted or minha_vez != estado["seq_funil"]:
                 return
             box.clear()
             with box:
-                _montar_funil(m, dados_inf, conhecidas)
+                _montar_funil(m, dados_inf, conhecidas, bits)
 
         ui.timer(0.01, _carregar_funil, once=True)
 
-    def _montar_funil(m, dados_inf, conhecidas):
+    def _montar_funil(m, dados_inf, conhecidas, bits):
+        """
+        Funil da praça com autuação por modalidade: cada frente (auto/guincho, pet, residencial)
+        vira um caso próprio — o analista marca só as modalidades da fraude em análise e o dossiê
+        leva apenas essas ocorrências e as entidades delas (sem nós cruzados artificiais).
+        """
         if not dados_inf["total_ocorrencias"]:
             ui.label('Nenhuma ocorrência detalhada para este município.').classes('text-xs text-[#71717A]')
             return
-        ui.label(f"Funil da praça · {_fmt_int(dados_inf['total_ocorrencias'])} ocorrências (histórico completo)").classes(
+        df_todo = dados_inf["df_completo"].copy()
+        df_todo["_modalidade"] = df_todo["servico"].map(classificar_modalidade) if "servico" in df_todo.columns else "auto"
+        contagem = df_todo["_modalidade"].value_counts().to_dict()
+        # Alerta por modalidade no mês: pet e residencial têm regra própria; explosão/pico são de volume.
+        em_alerta = {"auto": bool(bits & (1 | 16)), "pet": bool(bits & 2), "residencial": bool(bits & 4)}
+        disponiveis = [k for k, _ in MODALIDADES if contagem.get(k)]
+        escopo = {"sel": {k for k in disponiveis if em_alerta[k]} or set(disponiveis)}
+
+        ui.label('Modalidades para o dossiê').classes(
             'text-[10px] font-semibold text-[#71717A] uppercase tracking-wider')
+        for chave, rotulo in MODALIDADES:
+            n = contagem.get(chave, 0)
+            with ui.row().classes('w-full items-center gap-1 no-wrap'):
+                ui.checkbox(value=chave in escopo["sel"],
+                            on_change=lambda e, k=chave: (escopo["sel"].add(k) if e.value else escopo["sel"].discard(k), conteudo.refresh())
+                            ).props('dense' + (' disable' if not n else '')).classes('shrink-0 scale-90')
+                ui.label(rotulo).classes('text-xs text-gray-200 flex-1 truncate' + ('' if n else ' text-[#52525B]'))
+                ui.label(f"{_fmt_int(n)}").classes('text-xs font-bold text-gray-300 shrink-0')
+                cor, txt = ("#C0625F", "Alerta") if em_alerta[chave] and n else ("#52525B", "Normal")
+                ui.html(f'<span style="font-size:9px;color:{cor};border:1px solid {cor}66;border-radius:4px;padding:0 4px">{txt}</span>').classes('shrink-0 w-12 text-right')
 
         def marca(chave):
             out = []
@@ -422,51 +444,65 @@ def _montar_cockpit(ctx: "Pagina", dados: Dict[str, Any]) -> None:
                 out.append('<span style="font-size:9px;color:#8F86B5;border:1px solid #8F86B555;border-radius:4px;padding:0 4px;margin-left:4px">Base Mestra</span>')
             return "".join(out)
 
-        with ui.tabs().classes('w-full text-xs text-[#71717A]').props('dense') as abas:
-            a_cpf = ui.tab('CPF')
-            a_tel = ui.tab('TEL')
-            a_placa = ui.tab('PLACA')
-        with ui.tab_panels(abas, value=a_cpf).classes('w-full bg-transparent'):
-            for aba, df, col, pref, extra in [(a_cpf, dados_inf["top_cpfs"], "cpf", "CPF", "titular"),
-                                              (a_tel, dados_inf["top_tels"], "telefone", "TEL", None),
-                                              (a_placa, dados_inf["top_placas"], "placa", "PLACA", None)]:
-                with ui.tab_panel(aba).classes('p-0 gap-1'):
-                    if df.empty:
-                        ui.label('—').classes('text-xs text-[#52525B]')
-                    for _, row in df.head(5).iterrows():
-                        with ui.row().classes('w-full items-center justify-between no-wrap py-0.5'):
-                            rot = f"{row[col]}" + (f" · {str(row[extra])[:18]}" if extra else "")
-                            ui.html(f"<span style='font-size:11px;color:#D4D4D8'>{rot}</span>{marca(f'{pref}_{row[col]}')}").classes('min-w-0 truncate')
-                            ui.label(str(int(row["total"]))).classes('text-xs font-bold text-gray-300 shrink-0')
+        @ui.refreshable
+        def conteudo():
+            df_sel = df_todo[df_todo["_modalidade"].isin(escopo["sel"])]
+            res = resumir_ocorrencias(df_sel, 10)
+            ncpf = df_sel["cpf"].replace("", None).dropna().nunique() if "cpf" in df_sel.columns else 0
+            ntel = df_sel["telefone"].replace("", None).dropna().nunique() if "telefone" in df_sel.columns else 0
+            npl = df_sel["placa"].replace("", None).dropna().nunique() if "placa" in df_sel.columns else 0
+            ui.label(f"Escopo: {_fmt_int(len(df_sel))} ocorrências · {ncpf} CPFs · {ntel} telefones · {npl} placas "
+                     "(histórico completo)").classes('text-[10px] text-[#A1A1AA] mt-1')
 
-        df_c = dados_inf["df_completo"]
-        if "bairro" in df_c.columns:
-            bairros = df_c["bairro"].fillna("").astype(str).str.strip()
-            top_b = bairros[bairros != ""].value_counts().head(6)
-            if not top_b.empty:
-                ui.label('Bairros mais frequentes').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider mt-1')
-                for b, n in top_b.items():
-                    with ui.row().classes('w-full justify-between no-wrap'):
-                        ui.label(b).classes('text-[11px] text-gray-300 truncate')
-                        ui.label(str(n)).classes('text-[11px] text-gray-400 shrink-0')
+            with ui.tabs().classes('w-full text-xs text-[#71717A]').props('dense') as abas:
+                a_cpf = ui.tab('CPF')
+                a_tel = ui.tab('TEL')
+                a_placa = ui.tab('PLACA')
+            with ui.tab_panels(abas, value=a_cpf).classes('w-full bg-transparent'):
+                for aba, df, col, pref, extra in [(a_cpf, res["top_cpfs"], "cpf", "CPF", "titular"),
+                                                  (a_tel, res["top_tels"], "telefone", "TEL", None),
+                                                  (a_placa, res["top_placas"], "placa", "PLACA", None)]:
+                    with ui.tab_panel(aba).classes('p-0 gap-1'):
+                        if df.empty:
+                            ui.label('—').classes('text-xs text-[#52525B]')
+                        for _, row in df.head(5).iterrows():
+                            with ui.row().classes('w-full items-center justify-between no-wrap py-0.5'):
+                                rot = f"{row[col]}" + (f" · {str(row[extra])[:18]}" if extra else "")
+                                ui.html(f"<span style='font-size:11px;color:#D4D4D8'>{rot}</span>{marca(f'{pref}_{row[col]}')}").classes('min-w-0 truncate')
+                                ui.label(str(int(row["total"]))).classes('text-xs font-bold text-gray-300 shrink-0')
 
-        def _autuar_caso():
-            resumo_funil = {
-                "alvo_buscado": f"Conluio Regional - {m['nome']}/{m['uf']}",
-                "termo_limpo": m["nome"],
-                "total_assistencias": dados_inf["total_ocorrencias"],
-                "qtd_cpfs": len(dados_inf["top_cpfs"]), "qtd_tels": len(dados_inf["top_tels"]),
-                "qtd_placas": len(dados_inf["top_placas"]),
-            }
-            ents_funil = {
-                "cpfs": list(dados_inf["top_cpfs"]["cpf"]) if not dados_inf["top_cpfs"].empty else [],
-                "tels": list(dados_inf["top_tels"]["telefone"]) if not dados_inf["top_tels"].empty else [],
-                "placas": list(dados_inf["top_placas"]["placa"]) if not dados_inf["top_placas"].empty else [],
-            }
-            ctx.abrir_descoberta(resumo_funil, dados_inf["df_completo"], ents_funil)
+            if "bairro" in df_sel.columns:
+                bairros = df_sel["bairro"].fillna("").astype(str).str.strip()
+                top_b = bairros[bairros != ""].value_counts().head(6)
+                if not top_b.empty:
+                    ui.label('Bairros mais frequentes').classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider mt-1')
+                    for b, n in top_b.items():
+                        with ui.row().classes('w-full justify-between no-wrap'):
+                            ui.label(b).classes('text-[11px] text-gray-300 truncate')
+                            ui.label(str(n)).classes('text-[11px] text-gray-400 shrink-0')
 
-        ui.button('Autuar Conluio Regional', icon='gavel', on_click=_autuar_caso).classes(
-            'w-full bg-[#FF7300] hover:bg-[#E0670A] text-white text-xs font-semibold h-8 rounded-md mt-2')
+            def _autuar_caso():
+                rotulos = [r for k, r in MODALIDADES if k in escopo["sel"]]
+                df_dossie = df_sel.drop(columns=["_modalidade"])
+                resumo_funil = {
+                    "alvo_buscado": f"Conluio Regional · {' + '.join(rotulos)} - {m['nome']}/{m['uf']}",
+                    "termo_limpo": m["nome"],
+                    "total_assistencias": len(df_dossie),
+                    "modalidades": sorted(escopo["sel"]),
+                    "qtd_cpfs": ncpf, "qtd_tels": ntel, "qtd_placas": npl,
+                }
+                ents_funil = {
+                    "cpfs": list(res["top_cpfs"]["cpf"]) if not res["top_cpfs"].empty else [],
+                    "tels": list(res["top_tels"]["telefone"]) if not res["top_tels"].empty else [],
+                    "placas": list(res["top_placas"]["placa"]) if not res["top_placas"].empty else [],
+                }
+                ctx.abrir_descoberta(resumo_funil, df_dossie, ents_funil)
+
+            ui.button(f'Autuar Conluio Regional ({_fmt_int(len(df_sel))} ocorrências)', icon='gavel', on_click=_autuar_caso).props(
+                'disable' if df_sel.empty else '').classes(
+                'w-full bg-[#FF7300] hover:bg-[#E0670A] text-white text-xs font-semibold h-8 rounded-md mt-2')
+
+        conteudo()
 
     # ------------------------------------------------------------ painéis de vidro
     def _botao_recolhido(lado: str, icone: str, dica: str):

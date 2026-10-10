@@ -395,45 +395,42 @@ def _extrair_top_infratores_cached(
             "nos_sugeridos": []
         }
 
-    # Agrupamento dos maiores ofensores por frequência
-    df_cpfs = (
-        df[df["cpf"].str.strip() != ""]
-        .groupby(["cpf", "titular"])
-        .size()
-        .reset_index(name="total")
-        .sort_values("total", ascending=False)
-        .head(limite)
-    )
-    df_tels = (
-        df[df["telefone"].str.strip() != ""]
-        .groupby("telefone")
-        .size()
-        .reset_index(name="total")
-        .sort_values("total", ascending=False)
-        .head(limite)
-    )
-    df_placas = (
-        df[df["placa"].str.strip() != ""]
-        .groupby("placa")
-        .size()
-        .reset_index(name="total")
-        .sort_values("total", ascending=False)
-        .head(limite)
-    )
+    return {"df_completo": df, **resumir_ocorrencias(df, limite)}
 
-    nos_alvo = set()
-    for c in df_cpfs["cpf"]:
-        nos_alvo.add(f"CPF_{c}")
-    for t in df_tels["telefone"]:
-        nos_alvo.add(f"TEL_{t}")
-    for p in df_placas["placa"]:
-        nos_alvo.add(f"PLACA_{p}")
 
+def resumir_ocorrencias(df: pd.DataFrame, limite: int = 10) -> Dict[str, Any]:
+    """Maiores ofensores (CPF+titular, telefone, placa) de um conjunto de ocorrências."""
+    def _top(cols):
+        base = df[df[cols[0]].fillna("").astype(str).str.strip() != ""]
+        return (base.groupby(cols).size().reset_index(name="total")
+                    .sort_values("total", ascending=False, kind="mergesort").head(limite))
+
+    if df is None or df.empty:
+        vazio = pd.DataFrame()
+        return {"total_ocorrencias": 0, "top_cpfs": vazio, "top_tels": vazio, "top_placas": vazio, "nos_sugeridos": []}
+    df_cpfs, df_tels, df_placas = _top(["cpf", "titular"]), _top(["telefone"]), _top(["placa"])
+    nos_alvo = ({f"CPF_{c}" for c in df_cpfs["cpf"]} | {f"TEL_{x}" for x in df_tels["telefone"]}
+                | {f"PLACA_{x}" for x in df_placas["placa"]})
     return {
         "total_ocorrencias": len(df),
-        "df_completo": df,
         "top_cpfs": df_cpfs,
         "top_tels": df_tels,
         "top_placas": df_placas,
-        "nos_sugeridos": list(nos_alvo)
+        "nos_sugeridos": list(nos_alvo),
     }
+
+
+# Modalidade do serviço: as MESMAS regras de trecho que o radar usa para pet e residencial
+# (_SQL_AGREGADO_MENSAL); o resto é auto/guincho.
+MODALIDADES = [("auto", "Auto / Guincho"), ("pet", "Assistência Pet"), ("residencial", "Assistência Residencial")]
+_TRECHOS_PET = ("PET", "VETERIN")
+_TRECHOS_RESID = ("ELETRIC", "ENCANAD", "CHAVEIR", "DESENTUP", "HIDRAUL")
+
+
+def classificar_modalidade(servico: Any) -> str:
+    s = str(servico or "").upper()
+    if any(x in s for x in _TRECHOS_PET):
+        return "pet"
+    if any(x in s for x in _TRECHOS_RESID):
+        return "residencial"
+    return "auto"

@@ -34,7 +34,10 @@ from graph_engine import (
     carregar_redes, processar_subgrafo_caso, processar_grafo_dataframe,
 )
 from correlation_engine import calcular_score_caso, obter_scores_triagem
-from anomalias_engine import obter_radar_anomalias_macro, extrair_top_infratores_municipio
+from anomalias_engine import (
+    obter_radar_anomalias_macro, extrair_top_infratores_municipio, resumir_ocorrencias,
+    classificar_modalidade, MODALIDADES,
+)
 from utils import formatar_mencoes_forenses
 from database import marcar_entidades_conhecidas
 from territorio_engine import (
@@ -108,6 +111,9 @@ __all__ = [
     "obter_scores_triagem",
     "obter_radar_anomalias_macro",
     "extrair_top_infratores_municipio",
+    "resumir_ocorrencias",
+    "classificar_modalidade",
+    "MODALIDADES",
     "formatar_mencoes_forenses",
     "marcar_entidades_conhecidas",
     "montar_dados_mapa_radar",

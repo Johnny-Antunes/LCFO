@@ -86,7 +86,7 @@ async def test_fluxo_completo_do_cockpit(user: User, dados_sinteticos, monkeypat
     _enviar_do_iframe(user, "mapa_radar", {"tipo": "mapa_estado", "uf": "SP", "municipio": sa, "mes": len(meses) - 1})
     await _esperar(user)
     await user.should_see("Santo André / SP", retries=50)
-    await user.should_see("Funil da praça", retries=300)
+    await user.should_see("Modalidades para o dossiê", retries=300)
     await user.should_see("Blacklist", retries=20)                        # cruzamento de inteligência
     await user.should_see("Bairros mais frequentes")
     await user.should_see("VILA ASSUNCAO")
@@ -101,7 +101,7 @@ async def test_fluxo_completo_do_cockpit(user: User, dados_sinteticos, monkeypat
     linhas = [e for e in user.find(ui.element).elements if "lcfo-linha-ranking" in e.classes]
     assert linhas, "ranking vazio"
     await _clicar(user, linhas[:1])
-    await user.should_see("Funil da praça", retries=300)
+    await user.should_see("Modalidades para o dossiê", retries=300)
     await user.should_see(f"IBGE {mossoro}", retries=20)
 
     # Autuar leva à mesa da descoberta.
@@ -127,3 +127,32 @@ async def test_paineis_de_vidro_recolhem_e_reabrem(user: User, dados_sinteticos,
         await _clicar(user, botoes[:1])
     await user.should_see("Municípios em destaque", retries=20)
     await user.should_see("Evolução mensal", retries=20)
+
+
+async def test_autuacao_por_modalidade(user: User, dados_sinteticos, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Marcar só 'Auto / Guincho' leva para a mesa apenas as ocorrências de auto da praça."""
+    from anomalias_engine import classificar_modalidade
+    from lcfo_ui.telas import centro_comando
+    from tests.test_sketch_interacao import _ctx_da_sessao
+    monkeypatch.setattr(centro_comando, "montar_dados_mapa_radar", lambda: dados_sinteticos)
+    sq = te.resolver_codigo_ibge("Santa Quitéria", "CE")            # cenário pet (+ base com auto)
+    await user.open("/")
+    await _clicar(user, _botoes_com_icone(user, "dashboard"))
+    await user.should_see("Municípios em destaque", retries=300)
+    _enviar_do_iframe(user, "mapa_radar", {"tipo": "mapa_estado", "uf": "CE", "municipio": sq, "mes": len(dados_sinteticos["payload"]["meses"]) - 1})
+    await user.should_see("Modalidades para o dossiê", retries=300)
+    await user.should_see("Assistência Pet")
+    # Santa Quitéria: só Pet está em alerta (+ explosão de volume => Auto também); desmarca tudo menos Auto
+    caixas = sorted([c for c in user.find(ui.checkbox).elements], key=lambda c: c.id)[-3:]   # auto, pet, residencial
+    auto, pet, resid = caixas
+    for c in (pet, resid):
+        if c.value:
+            await _clicar(user, [c])
+    if not auto.value:
+        await _clicar(user, [auto])
+    await asyncio.sleep(0.1)
+    await _clicar(user, [b for b in user.find(ui.button).elements if "Autuar Conluio Regional" in (b.text or "")])
+    await user.should_see("Promover a Novo Caso", retries=300)
+    df = _ctx_da_sessao(user).st.dados_descoberta["df"]
+    assert len(df) > 0 and set(df["servico"].map(classificar_modalidade)) == {"auto"}
+    assert "Auto / Guincho" in _ctx_da_sessao(user).st.dados_descoberta["resumo"]["alvo_buscado"]
