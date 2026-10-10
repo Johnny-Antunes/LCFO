@@ -43,6 +43,11 @@ kbd { font: 10px monospace; border: 1px solid var(--linha-forte); border-radius:
 .segmentado button { background: none; border: 0; padding: 4px 9px; border-radius: 6px; color: var(--tinta-3); white-space: nowrap; }
 .segmentado button:hover { color: var(--tinta); }
 .segmentado button[aria-pressed="true"] { background: rgba(255,115,0,.15); color: var(--laranja); }
+/* Camadas do caso: alternâncias independentes; um quadradinho mostra o liga/desliga. */
+.camadas button::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; vertical-align: 1px;
+  border: 1px solid currentColor; border-radius: 2px; }
+.camadas button[aria-pressed="true"]::before { background: currentColor; }
+.camadas button.inativo { opacity: .45; }
 
 #zoom { position: absolute; right: calc(var(--seguro-dir) + var(--m)); bottom: calc(var(--seguro-base) + var(--m) + var(--altura-tempo));
   display: flex; flex-direction: column; z-index: 3;

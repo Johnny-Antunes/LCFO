@@ -37,7 +37,14 @@ const NOME_UF = {
 };
 const UNIDADES = { estados: 'Estados', municipios: 'Municípios', bolhas: 'Bolhas' };
 const ROTULO_FILTRO = { 1: 'Explosão', 2: 'Pet', 4: 'Residencial', 8: 'Watchlist', 16: 'Sem histórico' };
-const MARCADORES = { circulos: 'Círculos', area: 'Só área' };   // mapa do caso
+// Camadas do mapa do caso (liga/desliga independentes). Arcos é camada pericial isolada: começa desligada.
+const CAMADAS = { mancha: 'Mancha', circulos: 'Círculos & Rótulos', anel: 'Anel no mês', arcos: 'Arcos' };
+const DICAS_CAMADA = {
+  mancha: 'Polígonos dos municípios coloridos pelo volume ou taxa',
+  circulos: 'Círculos proporcionais aos acionamentos acumulados, com o nome do município',
+  anel: 'Destaca quem esteve ativo no mês — só ao reproduzir ou parar num mês (some na visão consolidada)',
+  arcos: 'Deslocamentos impossíveis: mesma placa ou telefone em municípios distantes em pouco tempo',
+};
 const METRICAS = { alerta: 'Alerta', volume: 'Volume', desvio: 'Desvio', taxa: 'Taxa /10 mil' };
 const CAMERA_MS = 480, ARRASTE_MIN = 5, PASSO_ZOOM = 1.55, PLAY_MS = 1100;
 const BOLHA_MAIOR = .045;      // maior bolha = 4,5% da largura do Brasil
@@ -60,6 +67,7 @@ const S = {
   toques: new Map(), inter: {}, play: null, serieUF: {}, cache: null,
   layout: { topo: 0, base: 0, esq: 0, dir: 0 }, alturaTempo: 0, camManual: false,
   legendaRecolhida: false, legendaManual: false, dicaId: null,
+  camadas: { mancha: true, circulos: false, anel: true, arcos: false },
   rafPendente: false, sujo: false, sujoSobre: false, sujoUI: false,
   perf: { base: 0, sobre: 0, quadros: 0 },
 };
@@ -219,6 +227,7 @@ function dadosDoMes() {
 function faixa(reg, ehUf) {
   if (!reg || (!reg.v && !reg.bits)) return { cor: C.VAZIO, f: -1 };
   if (reg.foraDoFiltro) return { cor: C.NEUTRO_FILTRO, f: -3 };
+  if (S.payload.modo === 'caso' && !camada('mancha')) return { cor: C.BASE, f: -2 };
   const { cortes } = dadosDoMes();
   switch (S.metrica) {
     case 'alerta': {
@@ -510,9 +519,9 @@ function desenharBase() {
  */
 const BOLHA_CASO_MAX_PX = 28, BOLHA_CASO_MIN_PX = 4;
 function desenharCamadaCaso(ctx, k, dm, visivel) {
-  const geo = S.geo, mes = S.mes, foco = S.municipio?.id, comTempo = S.payload.meses.length > 1;
+  const geo = S.geo, foco = S.municipio?.id, anel = anelVisivel();
   ctx.save();
-  for (const d of deslocamentosAteMes()) {
+  for (const d of camada('arcos') ? deslocamentosAteMes() : []) {
     const a = geo.porId.get(d.de), b = geo.porId.get(d.para);
     if (!a || !b) continue;
     const [x1, y1] = ancora(a), [x2, y2] = ancora(b);
@@ -528,9 +537,9 @@ function desenharCamadaCaso(ctx, k, dm, visivel) {
   ctx.setLineDash([]);
   const regs = [...dm.mun.values()].filter(r => r.v).sort((a, b) => b.v - a.v);
   ctx.globalAlpha = 1;
-  if ((S.marcadores || 'circulos') === 'area') {
-    // Só área: sem marcadores; quem esteve ativo no mês ganha o contorno laranja do próprio município.
-    if (comTempo) {
+  if (!camada('circulos')) {
+    // Sem círculos: quem esteve ativo no mês ganha o contorno laranja do próprio município.
+    if (anel) {
       ctx.strokeStyle = C.COR.laranja; ctx.lineWidth = 2 / k;
       for (const r of regs) { const m = geo.porId.get(r.id); if (r.n && visivel(m)) ctx.stroke(m.path); }
     }
@@ -549,7 +558,7 @@ function desenharCamadaCaso(ctx, k, dm, visivel) {
     ctx.beginPath(); ctx.arc(ax, ay, px / k, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(192,98,95,.45)'; ctx.fill();
     ctx.strokeStyle = r.id === foco ? '#FFFFFF' : C.COR.carmim; ctx.lineWidth = 1.1 / k; ctx.stroke();
-    if (comTempo && r.n) {                                   // ativo neste mês
+    if (anel && r.n) {                                       // ativo neste mês
       if (px >= 7) {                                         // anel só quando o círculo é legível
         ctx.beginPath(); ctx.arc(ax, ay, (px + 2.5) / k, 0, Math.PI * 2);
         ctx.strokeStyle = C.COR.laranja; ctx.lineWidth = 1.6 / k; ctx.stroke();
@@ -567,6 +576,15 @@ function kReferenciaCaso() {
   const caixa = caixaDoCaso();
   return caixa ? cameraPara(S.geo, { caixa }, S.tam.w, S.tam.h, areaUtil()).k : (S.camera?.k || 1);
 }
+
+/** Visão consolidada: último mês (acumulado total) com a linha do tempo parada. O anel "ativo no
+ *  mês" só faz sentido reproduzindo ou parado num mês anterior; no consolidado todo mundo "esteve ativo". */
+function consolidado() {
+  const p = S.payload;
+  return !p || p.meses.length < 2 || (!S.play && S.mes >= p.meses.length - 1);
+}
+const camada = nome => !!S.camadas[nome];
+const anelVisivel = () => camada('anel') && !consolidado();
 
 /** Deslocamentos impossíveis já ocorridos até o mês da linha do tempo. */
 function deslocamentosAteMes() {
@@ -727,6 +745,30 @@ function segmentado(id, opcoes, valor, aoMudar) {
   }
 }
 
+/** Camadas do caso: botões liga/desliga (vários ao mesmo tempo, ao contrário do segmentado). */
+function montarCamadas() {
+  const caixa = $('marcadores'); caixa.innerHTML = '';
+  for (const [chave, rotulo] of Object.entries(CAMADAS)) {
+    const b = document.createElement('button');
+    b.textContent = rotulo; b.dataset.chave = chave; b.title = DICAS_CAMADA[chave];
+    b.onclick = () => {
+      S.camadas[chave] = !S.camadas[chave];
+      S.cache = null; S.sujo = true;                    // a mancha muda as cores (e a legenda)
+      marcarCamadas(); montarLegenda(true); agendar(true);
+    };
+    caixa.appendChild(b);
+  }
+  marcarCamadas();
+}
+
+function marcarCamadas() {
+  for (const b of $('marcadores').children) {
+    b.setAttribute('aria-pressed', String(camada(b.dataset.chave)));
+    // O anel existe só fora do consolidado: o botão fica esmaecido (mas guarda a escolha).
+    b.classList.toggle('inativo', b.dataset.chave === 'anel' && consolidado());
+  }
+}
+
 function marcarSegmentado(id, valor) {
   for (const b of $(id).children) b.setAttribute('aria-pressed', String(b.dataset.chave === valor));
 }
@@ -737,7 +779,7 @@ function montarControles() {
   agendarAjusteControles();
   $('unidades').hidden = caso;
   $('marcadores').hidden = !caso;
-  if (caso) segmentado('marcadores', MARCADORES, S.marcadores || 'circulos', v => { S.marcadores = v; S.sujo = true; montarControles(); montarLegenda(true); agendar(true); });
+  if (caso) montarCamadas();
   segmentado('unidades', UNIDADES, S.unidade, u => aplicarEstado({ unidade: u }, true));
   const metricas = caso ? { volume: METRICAS.volume, taxa: METRICAS.taxa } : METRICAS;
   segmentado('metricas', metricas, S.metrica, m => aplicarEstado({ metrica: m }, true));
@@ -759,6 +801,7 @@ function atualizarUI(agora = false) {
   if (!agora) { S.sujoUI = true; agendar(false); return; }
   const caso = S.payload.modo === 'caso';
   marcarSegmentado('unidades', S.unidade); marcarSegmentado('metricas', S.metrica);
+  if (caso) marcarCamadas();
   $('mes').value = S.mes;
   $('mes-rotulo').textContent = fmtMes(S.payload.meses[S.mes]);
 
@@ -793,7 +836,7 @@ function montarLegenda(caso) {
   alternar.onclick = () => { S.legendaManual = true; S.legendaRecolhida = !recolhida; montarLegenda(caso); };
   cab.append(titulo, alternar); leg.appendChild(cab);
   if (recolhida) return;
-  for (const f of faixasDaLegenda()) {
+  for (const f of (caso && !camada('mancha')) ? [] : faixasDaLegenda()) {
     const l = document.createElement('div'); l.className = 'legenda-linha';
     l.innerHTML = `<i style="background:${f.cor}"></i><span>${f.rotulo}</span><b>${fmtInt(f.n)}</b><em>${fmtPct(f.parcela)}</em>`;
     leg.appendChild(l);
@@ -801,12 +844,12 @@ function montarLegenda(caso) {
   if (caso) {
     const extra = document.createElement('div'); extra.className = 'legenda-caso';
     const n = deslocamentosAteMes().length, crit = S.payload.criterio_deslocamento || {};
-    const soArea = (S.marcadores || 'circulos') === 'area';
-    extra.innerHTML = (soArea ? '' : `<span><i class="leg-circulo"></i>círculo = acionamentos acumulados</span>`)
-      + (S.payload.meses.length > 1 ? `<span><i class="leg-anel"></i>${soArea ? 'contorno laranja' : 'anel'} = ativo no mês</span>` : '')
-      + `<span title="Mesma placa ou telefone em municípios a ≥ ${crit.km_mesmo_dia || 300} km no mesmo dia, ou ≥ ${crit.km_janela || 600} km em até ${crit.janela_dias ?? 1} dia(s). A base só tem datas, sem hora.">`
-      + `<i class="leg-arco"></i>${n ? `${n} deslocamento${n > 1 ? 's' : ''} impossíve${n > 1 ? 'is' : 'l'}` : 'nenhum deslocamento impossível'}</span>`;
-    leg.appendChild(extra);
+    const circ = camada('circulos');
+    extra.innerHTML = (circ ? `<span><i class="leg-circulo"></i>círculo = acionamentos acumulados</span>` : '')
+      + (anelVisivel() ? `<span><i class="leg-anel"></i>${circ ? 'anel' : 'contorno laranja'} = ativo no mês</span>` : '')
+      + (camada('arcos') ? `<span title="Mesma placa ou telefone em municípios a ≥ ${crit.km_mesmo_dia || 300} km no mesmo dia, ou ≥ ${crit.km_janela || 600} km em até ${crit.janela_dias ?? 1} dia(s). A base só tem datas, sem hora.">`
+        + `<i class="leg-arco"></i>${n ? `${n} deslocamento${n > 1 ? 's' : ''} impossíve${n > 1 ? 'is' : 'l'}` : 'nenhum deslocamento impossível'}</span>` : '');
+    if (extra.innerHTML) leg.appendChild(extra);
   }
   const rod = document.createElement('div'); rod.className = 'legenda-rodape';
   rod.textContent = `${fmtPct(S.payload.pct_mapeado ?? 1)} dos acionamentos mapeados · ${S.payload.fonte || 'IBGE'}`;
@@ -820,7 +863,7 @@ function rotulosDaVista() {
   if (p.modo === 'caso') {
     const regs = [...dm.mun.values()].filter(r => r.v).sort((a, b) => b.v - a.v);
     const foco = S.municipio?.id;
-    for (const r of regs.slice(0, MAX_ROTULOS_CASO)) aMapa(S.geo.porId.get(r.id), `${r.nome} · ${fmtInt(r.v)}`, r.id === foco);
+    if (camada('circulos')) for (const r of regs.slice(0, MAX_ROTULOS_CASO)) aMapa(S.geo.porId.get(r.id), `${r.nome} · ${fmtInt(r.v)}`, r.id === foco);
     if (foco && !out.some(o => o.forte)) { const r = dm.mun.get(foco); if (r) aMapa(S.municipio, `${r.nome} · ${fmtInt(r.v)}`, true); }
   } else if (!S.uf) {
     for (const e of Object.values(S.geo.ufs)) out.push({ x: e.centro[0] * c.k + c.x, y: e.centro[1] * c.k + c.y, texto: e.uf, forte: false, uf: true });
@@ -886,6 +929,7 @@ $('play').addEventListener('click', () => {
   const r = $('mes');
   if (S.mes >= +r.max) { S.mes = +r.min; }
   $('play').setAttribute('aria-pressed', 'true'); $('play').textContent = '❚❚';
+  S.sujo = true;
   S.play = setInterval(() => {
     if (S.mes >= +r.max) { pararPlay(); return; }
     S.mes++; S.cache = null; agendar(true); atualizarUI();
@@ -895,6 +939,7 @@ $('play').addEventListener('click', () => {
 function pararPlay() {
   clearInterval(S.play); S.play = null;
   $('play').setAttribute('aria-pressed', 'false'); $('play').textContent = '▶';
+  S.sujo = true; agendar(true); atualizarUI();         // parou no último mês: volta ao consolidado (sem anel)
   emitirEstado();
 }
 
@@ -1000,7 +1045,7 @@ $('exportar').onclick = exportarPNG;
 /** PNG com o mapa, título, rótulos e legenda (tudo desenhado num canvas novo). */
 function exportarPNG() {
   S.sujo = true; desenharTudo();            // garante a imagem nítida (o gesto pode ter deixado só um transform CSS)
-  const dpr = canvas.width / S.tam.w, faixas = faixasDaLegenda();
+  const dpr = canvas.width / S.tam.w, faixas = (S.payload.modo === 'caso' && !camada('mancha')) ? [] : faixasDaLegenda();
   const out = document.createElement('canvas');
   out.width = canvas.width; out.height = canvas.height;
   const ctx = out.getContext('2d');
@@ -1011,7 +1056,7 @@ function exportarPNG() {
   ctx.fillStyle = '#EDEDED'; ctx.font = '600 15px Segoe UI, sans-serif';
   ctx.fillText(`LCFO · Radar territorial — ${lugar}`, 16, 26);
   ctx.fillStyle = '#A1A1AA'; ctx.font = '12px Segoe UI, sans-serif';
-  ctx.fillText(`${METRICAS[S.metrica]} · ${fmtMes(S.payload.meses[S.mes])}`, 16, 44);
+  ctx.fillText(`${METRICAS[S.metrica]} · ${fmtMes(S.payload.meses[S.mes])}${S.filtro ? ' · filtro: ' + (ROTULO_FILTRO[S.filtro] || S.filtro) : ''}`, 16, 44);
   let y = S.tam.h - 18 - faixas.length * 18;
   for (const f of faixas) {
     ctx.fillStyle = f.cor; ctx.fillRect(16, y - 10, 12, 12);
