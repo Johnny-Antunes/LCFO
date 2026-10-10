@@ -101,8 +101,16 @@ async def test_atalhos_de_painel_lateral(user: User) -> None:
     await user.should_see("Notas (Ctrl+L)")
 
 
-async def test_simular_correcao_de_datas_pela_tela(user: User) -> None:
-    """Só a simulação (não grava nada): o relatório aparece e o botão de aplicar é liberado."""
+async def test_simular_correcao_de_datas_pela_tela(user: User, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fluxo da tela (simular -> relatório -> liberar Aplicar). A lógica da correção em si é testada
+    em test_correcao_datas.py com banco temporário; aqui uma simulação rápida evita depender do
+    volume de planilhas que houver nas pastas locais."""
+    from lcfo_ui import dialogos
+    rel = {"aplicado": False, "backup": None,
+           "assistencias": {"corrigir": 3, "ja_corretas": 10, "sem_correspondencia": 0, "ambiguas": 0, "arquivos_ausentes": []},
+           "criacoes_diarias": {"corrigir": 0, "ja_corretas": 5, "sem_correspondencia": 0, "ambiguas": 1, "arquivos_ausentes": ["X.csv"]},
+           "promovidas_e_anexadas": {"corrigir": 1, "ja_corretas": 0, "sem_correspondencia": 0, "ambiguas": 0}}
+    monkeypatch.setattr(dialogos, "corrigir_datas_pela_origem", lambda *a, **k: rel)
     await user.open("/")
     await _clicar(user, _botoes_com_icone(user, "storage"))
     await _clicar(user, list(user.find("Manutenção & Integridade").elements))
@@ -147,7 +155,7 @@ async def test_entities_nome_busca_e_selecao(user: User) -> None:
     await user.should_see(nome)
     await user.should_see("1 de ")
 
-    caixas = [c for c in user.find(ui.checkbox).elements]
+    caixas = sorted(user.find(ui.checkbox).elements, key=lambda c: c.id)   # ordem de criação: [0] = selecionar todos
     await _clicar(user, caixas[-1:])                                        # marca a entidade listada
     await user.should_see("1 selecionado(s)", retries=20)
     await _clicar(user, list(user.find("Limpar Seleção").elements))

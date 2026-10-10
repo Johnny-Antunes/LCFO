@@ -114,6 +114,8 @@ def criar_dialogos_globais(ctx: "Pagina") -> None:
                     timer_prog.deactivate()
                     estado_datas["progresso"] = ""
                     lbl_prog_datas.set_text("")
+                if rel is None:          # run.io_bound devolve None se o app está encerrando
+                    return
                 _resumo_datas(rel)
                 if aplicar:
                     DADOS.recarregar()
