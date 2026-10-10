@@ -4,6 +4,7 @@ Gaveta lateral maior: Entities / Add (na mesa) ou lista de Cases.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import unicodedata
@@ -102,10 +103,21 @@ def criar_sidebar(ctx: "Pagina") -> None:
                         if node_id in balde["nodes"]: return balde["nodes"][node_id]
                         return {"id": node_id, "tipo": _tipo_de_no(node_id), "valor": _rotulo_de_no(node_id), "label": _rotulo_de_no(node_id)}
 
-                    qtd_enrich = len(balde["nodes"])
-                    if st.entidade_foco or qtd_enrich > 0:
-                        ent_nome = st.entidade_foco or "Ocorrência selecionada"
-                        texto_foco = f"Foco: <b>{ent_nome}</b>"
+                    # Referências para atualizações parciais (sem redesenhar a gaveta inteira, o que
+                    # apagava a busca e voltava a rolagem ao topo a cada clique).
+                    ref: Dict[str, Any] = {}
+
+                    @ui.refreshable
+                    def card_foco():
+                      qtd_enrich = len(balde["nodes"])
+                      if st.entidade_foco or qtd_enrich > 0:
+                        if st.entidade_foco:
+                            info_f = _info_no(st.entidade_foco)
+                            texto_foco = f"Foco: <b>{html.escape(info_f['principal'])}</b>"
+                            if info_f["secundario"]:
+                                texto_foco += f" <span style='color:#71717A;'>· {html.escape(info_f['secundario'])}</span>"
+                        else:
+                            texto_foco = "Foco: <b>Ocorrência selecionada</b>"
                         if qtd_enrich > 0:
                             texto_foco += f"<br/><span style='color:#71717A;'>{qtd_enrich} entidade(s) via Enrich/Add</span>"
                         with ui.element('div').classes('foco-lateral-card'):
@@ -123,27 +135,43 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                     ctx.sidebar_container.refresh()
                                 ui.button('Limpar Enrich', on_click=_limpar_enrich).props('dense').classes('flex-1 bg-[#18181A] hover:bg-[#222225] text-gray-300 text-xs border border-[#2B2B2F] rounded-md')
 
-                    if selecao_atual:
-                        with ui.element('div').classes('selecao-lateral-card'):
-                            ui.html(f"<b>{len(selecao_atual)} selecionado(s)</b>")
+                    card_foco()
+                    ctx.sidebar_parcial = {"foco": lambda: card_foco.refresh(), "selecao": lambda: _atualizar_marcacoes()}
 
-                        def _exportar_selecao():
-                            dados_export = [_dict_minimo(nid) for nid in selecao_atual]
-                            ui.download(
-                                json.dumps(dados_export, ensure_ascii=False, indent=2).encode('utf-8'),
-                                f'selecao_{identificador_caso}.json'
-                            )
+                    def _sincronizar_grafos():
+                        for cg in st.contexto_grafo_ativo.values():
+                            cg["grafo"].sincronizar_selecao(selecao_atual)
 
-                        with ui.row().classes('w-full gap-2 mb-2'):
-                            ui.button('Exportar JSON', on_click=_exportar_selecao).props('dense').classes('flex-1 bg-[#18181A] hover:bg-[#222225] text-gray-300 text-xs border border-[#2B2B2F] rounded-md')
+                    def _atualizar_marcacoes():
+                        """Seleção mudou fora da linha clicada (todos, limpar, grafo): cartão + checkboxes."""
+                        card_selecao.refresh()
+                        if ref.get("lista"):
+                            ref["lista"]()
 
-                            def _on_limpar_selecao():
-                                selecao_atual.clear()
-                                for cg in st.contexto_grafo_ativo.values():
-                                    cg["grafo"].sincronizar_selecao(selecao_atual)
-                                ctx.sidebar_container.refresh()
+                    @ui.refreshable
+                    def card_selecao():
+                      if selecao_atual:
+                          with ui.element('div').classes('selecao-lateral-card'):
+                              ui.html(f"<b>{len(selecao_atual)} selecionado(s)</b>")
 
-                            ui.button('Limpar Seleção', on_click=_on_limpar_selecao).props('dense').classes('flex-1 bg-[#18181A] hover:bg-[#222225] text-gray-300 text-xs border border-[#2B2B2F] rounded-md')
+                          def _exportar_selecao():
+                              dados_export = [_dict_minimo(nid) for nid in selecao_atual]
+                              ui.download(
+                                  json.dumps(dados_export, ensure_ascii=False, indent=2).encode('utf-8'),
+                                  f'selecao_{identificador_caso}.json'
+                              )
+
+                          with ui.row().classes('w-full gap-2 mb-2'):
+                              ui.button('Exportar JSON', on_click=_exportar_selecao).props('dense').classes('flex-1 bg-[#18181A] hover:bg-[#222225] text-gray-300 text-xs border border-[#2B2B2F] rounded-md')
+
+                              def _on_limpar_selecao():
+                                  selecao_atual.clear()
+                                  _sincronizar_grafos()
+                                  _atualizar_marcacoes()
+
+                              ui.button('Limpar Seleção', on_click=_on_limpar_selecao).props('dense').classes('flex-1 bg-[#18181A] hover:bg-[#222225] text-gray-300 text-xs border border-[#2B2B2F] rounded-md')
+
+                    card_selecao()
 
                     with ui.row().classes('w-full bg-[#141416] p-1 rounded-lg border border-[#2B2B2F] gap-1 mb-2.5'):
                         ativo_ent = (st.aba_painel_lateral == "Entities")
@@ -170,22 +198,23 @@ def criar_sidebar(ctx: "Pagina") -> None:
                         todos_ids = list(dict.fromkeys(list(nos_base) + list(balde["nodes"].keys())))
                         with ui.row().classes('w-full items-center gap-1.5 mb-2 px-0.5'):
                             def _on_toggle_selecionar_todos(e):
+                                if ref.get("silencio"):
+                                    return
                                 if e.value:
                                     selecao_atual.update(todos_ids)
                                 else:
                                     selecao_atual.clear()
-                                for cg in st.contexto_grafo_ativo.values():
-                                    cg["grafo"].sincronizar_selecao(selecao_atual)
-                                ctx.sidebar_container.refresh()
+                                _sincronizar_grafos()
+                                _atualizar_marcacoes()
 
-                            ui.checkbox(
+                            ref["todos"] = ui.checkbox(
                                 value=(len(selecao_atual) == len(todos_ids) and len(todos_ids) > 0),
                                 on_change=_on_toggle_selecionar_todos
                             ).props('dense').classes('shrink-0 scale-90')
 
                             # (a contagem 'N de M entidades' fica na linha abaixo da busca)
 
-                            ipt_busca_ent = ui.input(placeholder='Nome, CPF, telefone, placa...').props('dense outlined clearable').classes(
+                            ipt_busca_ent = ui.input(value=st.busca_entidades, placeholder='Nome, CPF, telefone, placa...').props('dense outlined clearable').classes(
                                 'flex-1 bg-[#141416] text-xs h-7 min-h-0 [&_.q-field__control]:h-7 [&_.q-field__control]:min-h-0 [&_.q-field__marginal]:h-7'
                             )
 
@@ -205,7 +234,10 @@ def criar_sidebar(ctx: "Pagina") -> None:
                         box_ent_list = ui.column().classes('w-full gap-1 flex-1 min-h-0 overflow-y-auto custom-scroll -mr-3 pr-2 no-wrap')
                         MAX_LISTA = 300
 
-                        def atualizar_lista_entidades(filtro: str = ""):
+                        def atualizar_lista_entidades(filtro: str = None):
+                            if filtro is None:
+                                filtro = st.busca_entidades
+                            st.busca_entidades = filtro or ""
                             box_ent_list.clear()
                             termo = _normalizar_busca(filtro or "")
                             casam = []
@@ -237,9 +269,12 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                                 selecao_atual.add(nid)
                                             else:
                                                 selecao_atual.discard(nid)
-                                            for cg in st.contexto_grafo_ativo.values():
-                                                cg["grafo"].sincronizar_selecao(selecao_atual)
-                                            ctx.sidebar_container.refresh()
+                                            _sincronizar_grafos()
+                                            card_selecao.refresh()
+                                            # mantém o "selecionar todos" coerente sem disparar o handler dele
+                                            ref["silencio"] = True
+                                            ref["todos"].value = len(selecao_atual) == len(todos_ids) and len(todos_ids) > 0
+                                            ref["silencio"] = False
 
                                         ui.checkbox(
                                             value=(n in selecao_atual),
@@ -252,7 +287,7 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                                 layout_atual = st.layout_por_caso.get(cg["identificador_caso"], "organico")
                                                 novo_payload = cg["montar_payload"](layout_atual)
                                                 cg["grafo"].enviar_atualizacao(novo_payload)
-                                            ctx.sidebar_container.refresh()
+                                            card_foco.refresh()
 
                                         with ui.column().classes('gap-0 flex-1 min-w-0 cursor-pointer').on('click', _focar_no):
                                             ui.label(info["principal"]).classes('text-xs font-medium text-gray-200 hover:text-[#FF7300] truncate w-full')
@@ -263,6 +298,7 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                         ).classes('shrink-0')
 
                         ipt_busca_ent.on_value_change(lambda e: atualizar_lista_entidades(e.value or ""))
+                        ref["lista"] = atualizar_lista_entidades
                         atualizar_lista_entidades()
 
                     else:
@@ -279,6 +315,9 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                     if not v: return
                                     tp = "cpf" if "CPF" in sel_tipo.value else ("telefone" if "Telefone" in sel_tipo.value else "placa")
                                     res = enriquecer_entidade_local(tp, v)
+                                    if not res.get("total_encontrado"):
+                                        ui.notify(f"{sel_tipo.value} '{v}' não encontrado no acervo (Blacklist + Criações).", type="warning")
+                                        return
                                     balde_local = st.nos_enriquecidos.setdefault(identificador_caso, {"nodes": {}, "edges": {}})
                                     for n_novo in res.get("novos_nos", []):
                                         balde_local["nodes"].setdefault(n_novo["id"], n_novo)
@@ -286,8 +325,13 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                         balde_local["edges"].setdefault(e_novo["id"], e_novo)
                                     if st.sketch_ativo_id:
                                         salvar_nos_extras_sketch(st.sketch_ativo_id, balde_local["nodes"], balde_local["edges"])
-                                    ui.notify(f"{res.get('total_encontrado', 0)} vínculo(s) processado(s).")
+                                    vizinhos = len(res.get("novos_nos", [])) - 1
+                                    ui.notify(f"Adicionado com {vizinhos} vínculo(s) direto(s) em {res['total_encontrado']} assistência(s).", type="positive")
+                                    st.entidade_foco = res.get("no_origem")          # o grafo já abre focado nele
+                                    st.aba_painel_lateral = "Entities"
+                                    ipt_val.value = ""
                                     ctx.workspace.refresh()
+                                    ctx.sidebar_container.refresh()
 
                                 ui.button('Buscar e Adicionar', icon='search', on_click=executar_add_entidade).classes('w-full bg-[#FF7300] hover:bg-[#E0670A] text-white font-semibold text-xs h-8 rounded-md mt-1')
 

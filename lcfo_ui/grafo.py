@@ -129,11 +129,14 @@ class GrafoBidirecionalNiceGUI:
         próprio ('streamlit:selection') que o index.html trata separadamente
         do fluxo normal de payload. É isso que faz o botão Find Path do
         componente reconhecer 2 entidades marcadas na sidebar, e não só 2 nós
-        clicados diretamente no canvas ou via retângulo/laço. Mensagem
-        sempre pequena (poucos IDs) — não passa pelo mecanismo de arquivo,
-        pois nunca teve risco de esbarrar no limite do WebSocket.
+        clicados diretamente no canvas ou via retângulo/laço.
+
+        Envia TODOS os ids marcados (antes: list(set)[-6:], ou seja, 6 ids
+        aleatórios — "selecionar todos" destacava só 6 nós no grafo). O
+        iframe destaca todos e usa os últimos para o Find Path. Mesmo com
+        ~1.000 ids a mensagem fica na casa de dezenas de KB.
         """
-        ids_seguros = json.dumps(list(ids)[-6:])
+        ids_seguros = json.dumps(sorted(ids))
         ui.run_javascript(f"""
             (function() {{
                 const el = document.getElementById('{self.iframe_id}');

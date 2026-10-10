@@ -1938,10 +1938,12 @@
 
         function aplicarSelecaoExterna(ids) {
             if (!Array.isArray(ids)) return;
-            selectedNodesQueue = ids.filter(id => nodeIndexMap.has(id)).slice(-6);
-            selecaoMultiplaDeliberada = selectedNodesQueue.length > 0;
+            // Destaca todos os ids marcados na gaveta Entities; a fila do Find Path guarda os últimos 6.
+            const validos = ids.filter(id => nodeIndexMap.has(id));
+            selectedNodesQueue = validos.slice(-6);
+            selecaoMultiplaDeliberada = validos.length > 0;
             atualizarBadgeFindPath();
-            const idsSet = new Set(selectedNodesQueue);
+            const idsSet = new Set(validos);
             const updates = [];
             nodesDataSet.forEach(n => updates.push({
                 id: n.id,

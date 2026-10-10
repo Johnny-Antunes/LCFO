@@ -28,6 +28,7 @@ class SessionState:
 
         self.aba_painel_lateral = "Entities"
         self.filtro_tipo_entidade = "TODOS"
+        self.busca_entidades = ""                      # termo da busca da gaveta Entities (sobrevive a redesenhos)
         self.painel_unico = "Grafo de Vínculos"
 
         self.cockpit_ativo = False

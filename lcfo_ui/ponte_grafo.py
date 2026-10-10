@@ -99,7 +99,8 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
         tipo_ev = valor.get("tipo")
         if tipo_ev == "node_click":
             st.entidade_foco = valor.get("nodeId")
-            contexto["sidebar_refresh"]()
+            # Só o cartão de foco (antes: a gaveta inteira, que perdia busca e rolagem a cada clique).
+            (ctx.sidebar_parcial.get("foco") or contexto["sidebar_refresh"])()
         elif tipo_ev == "save_layout_positions":
             layout = valor.get("layout", "organico")
             st.layout_por_caso[contexto["identificador_caso"]] = layout
@@ -119,7 +120,7 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
             sel = st.selecao_entidades.get(contexto["identificador_caso"])
             if sel:
                 sel.clear()
-            contexto["sidebar_refresh"]()
+                (ctx.sidebar_parcial.get("selecao") or contexto["sidebar_refresh"])()
         elif tipo_ev == "sync_selection_from_canvas":
             # Seleção feita direto no canvas (retângulo, laço, Ctrl+A ou
             # shift+click) — sincroniza de volta para a sidebar: o card
@@ -130,7 +131,7 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
             sel = st.selecao_entidades.setdefault(contexto["identificador_caso"], set())
             sel.clear()
             sel.update(ids_recebidos)
-            contexto["sidebar_refresh"]()
+            (ctx.sidebar_parcial.get("selecao") or contexto["sidebar_refresh"])()
 
     bridge = ui.element('div').props('id=lcfo-graph-bridge').style('display:none')
     bridge.on('graph-message', _ao_receber_mensagem_grafo, args=['detail'])

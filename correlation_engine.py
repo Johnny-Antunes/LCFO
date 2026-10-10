@@ -239,7 +239,12 @@ def _analisar_dispersao_geografica(
 
     incompatibilidade_detectada = False
     max_velocidade_estimada = 0.0
-    df_geo = df.dropna(subset=["latitude", "longitude", "data"]).copy()
+    # Sem coordenadas (ex.: descoberta montada fora do banco) não há deslocamento a medir —
+    # antes o dropna levantava KeyError e derrubava a montagem da mesa inteira.
+    if not {"latitude", "longitude", "data"} <= set(df.columns):
+        df_geo = df.iloc[0:0]
+    else:
+        df_geo = df.dropna(subset=["latitude", "longitude", "data"]).copy()
 
     if len(df_geo) >= 2:
         df_geo["dt_obj"] = pd.to_datetime(df_geo["data"], errors="coerce")

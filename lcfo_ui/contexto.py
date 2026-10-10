@@ -45,3 +45,5 @@ class Pagina:
 
         # Receptores de mensagens de iframes (chave -> callback(valor)), além do grafo.
         self.receptores_iframe: Dict[str, Callable[[Dict[str, Any]], None]] = {}
+        # Atualizações parciais da gaveta Entities ({'foco': fn, 'selecao': fn}), publicadas pelo sidebar.py.
+        self.sidebar_parcial: Dict[str, Callable[[], None]] = {}

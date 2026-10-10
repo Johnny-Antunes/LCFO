@@ -72,6 +72,11 @@ def criar_navegacao(ctx: "Pagina") -> None:
 
     def abrir_descoberta(resumo, df, ents):
         st.dados_descoberta = {"resumo": resumo, "df": df, "entidades": ents}
+        # Toda descoberta usa a chave "DESCOBERTA": sem limpar, a seleção, os nós do Enrich/Add,
+        # o layout e o foco da descoberta anterior vazavam para a nova.
+        for balde in (st.selecao_entidades, st.nos_enriquecidos, st.layout_por_caso):
+            balde.pop("DESCOBERTA", None)
+        st.entidade_foco = None
         st.caso_ativo_id = None
         st.sketch_ativo_id = None
         st.subtela_caso = "mesa"
