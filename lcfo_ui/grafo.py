@@ -124,20 +124,22 @@ class GrafoBidirecionalNiceGUI:
             }})();
         """)
 
+    def enviar_mensagem(self, mensagem: Dict[str, Any]):
+        """Mensagem pequena Python -> iframe (respostas do quick-add, patches)."""
+        ui.run_javascript(f"""
+            (function() {{
+                const el = document.getElementById('{self.iframe_id}');
+                if (el && el.contentWindow) el.contentWindow.postMessage({json.dumps(mensagem, ensure_ascii=False)}, '*');
+            }})();
+        """)
+
     def enviar_patch(self, patch: Dict[str, Any]):
         """
         Alteração incremental no grafo aberto ({add, update, remove} de nós e arestas), sem
         reenviar o payload inteiro nem refazer a vista. É a resposta do Python às escritas do
         analista (remover, restaurar, criar...): o iframe nunca grava, só pede.
         """
-        ui.run_javascript(f"""
-            (function() {{
-                const el = document.getElementById('{self.iframe_id}');
-                if (el && el.contentWindow) {{
-                    el.contentWindow.postMessage({{ type: 'lcfo:graph_patch', patch: {json.dumps(patch, ensure_ascii=False)} }}, '*');
-                }}
-            }})();
-        """)
+        self.enviar_mensagem({"type": "lcfo:graph_patch", "patch": patch})
 
     def sincronizar_selecao(self, ids):
         """

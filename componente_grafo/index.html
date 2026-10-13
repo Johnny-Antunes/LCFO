@@ -371,6 +371,27 @@
 
         /* ===================== MENUS DE CONTEXTO FLOWSINT ===================== */
         .ctx-perigo { color: #E0684F !important; }
+        /* Quick-add: campo flutuante no ponto do duplo clique (ou no centro, tecla N). */
+        .quick-add {
+            position: absolute; z-index: 40; width: 300px; display: none;
+            background: var(--card-glass); border: 1px solid var(--border); border-radius: 10px; padding: 8px;
+            backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+        }
+        .quick-add input {
+            width: 100%; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border); color: var(--text);
+            border-radius: 6px; padding: 6px 8px; font-size: 12px; outline: none;
+        }
+        .quick-add input:focus { border-color: var(--primary); }
+        .qa-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; max-height: 120px; overflow-y: auto; }
+        .qa-chip {
+            font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); color: var(--text);
+            background: var(--surface); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+        }
+        .qa-chip i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+        .qa-chip b { color: var(--text-muted); font-weight: 500; }
+        .qa-chip.ativo { border-color: var(--primary); background: rgba(255,115,0,0.14); }
+        .qa-dica { margin-top: 6px; font-size: 10px; color: var(--text-muted); }
+        .qa-dica.alerta { color: #C9A66B; }
         .flowsint-ctx-menu {
             position: absolute; z-index: 1000; display: none;
             background: var(--card-glass); border: 1px solid var(--border);
@@ -544,6 +565,12 @@
 
     <div id="minimap-container" class="minimap-container">
         <canvas id="minimap-canvas" width="160" height="120"></canvas>
+    </div>
+
+    <div id="quick-add" class="quick-add">
+        <input id="qa-input" type="text" autocomplete="off" spellcheck="false" placeholder="CPF, telefone, placa, endereço…" />
+        <div id="qa-chips" class="qa-chips"></div>
+        <div id="qa-dica" class="qa-dica">Enter cria · Tab alterna o tipo · Esc cancela</div>
     </div>
 
     <!-- MENU 1: CONTEXTO DO NÓ -->
@@ -1650,7 +1677,143 @@
             reconstruirAdjacencia();
             montarFiltrosTipo();
             if (tiposOcultos.size) aplicarFiltroTipo();
+            if (p.focus && nodeIndexMap.has(p.focus)) selectInspectedNode(p.focus);
         }
+
+        // ---------------------------------------------------------------- quick-add e colar (item 2)
+        // A detecção do tipo é feita no Python (registro de tipos): aqui só a interface.
+        const qa = { aberto: false, canvas: { x: 0, y: 0 }, reqId: 0, chips: [], idx: -1, ambiguo: false, timer: null };
+        let ultimoMouseCanvas = null;
+
+        function estaDigitando() {
+            const a = document.activeElement;
+            return !!(a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable));
+        }
+
+        function abrirQuickAdd(dom, canvas) {
+            if (!network) return;
+            ocultarTodosMenusContexto();
+            const box = document.getElementById('quick-add');
+            qa.aberto = true; qa.canvas = { x: canvas.x, y: canvas.y }; qa.chips = []; qa.idx = -1; qa.ambiguo = false;
+            const bounds = container.getBoundingClientRect();
+            box.style.display = 'block';
+            box.style.left = Math.max(8, Math.min(dom.x - 20, bounds.width - 310)) + 'px';
+            box.style.top = Math.max(8, Math.min(dom.y - 18, bounds.height - 180)) + 'px';
+            const inp = document.getElementById('qa-input');
+            inp.value = ''; document.getElementById('qa-chips').innerHTML = '';
+            definirDicaQA('Enter cria · Tab alterna o tipo · Esc cancela', false);
+            setTimeout(() => inp.focus(), 0);
+        }
+
+        function fecharQuickAdd() {
+            qa.aberto = false; clearTimeout(qa.timer);
+            document.getElementById('quick-add').style.display = 'none';
+            document.getElementById('qa-input').blur();
+        }
+
+        function definirDicaQA(texto, alerta) {
+            const d = document.getElementById('qa-dica');
+            d.textContent = texto; d.classList.toggle('alerta', !!alerta);
+        }
+
+        function corDoTipo(chave) {
+            const t = tiposPayload.find(x => x.chave === chave);
+            return (t && t.cor && t.cor.bg) || '#71717A';
+        }
+
+        function desenharChipsQA() {
+            const caixa = document.getElementById('qa-chips'); caixa.innerHTML = '';
+            qa.chips.forEach((c, i) => {
+                const el = document.createElement('span');
+                el.className = 'qa-chip' + (i === qa.idx ? ' ativo' : '');
+                const cor = document.createElement('i'); cor.style.background = (c.cor && c.cor.bg) || corDoTipo(c.tipo);
+                const rot = document.createElement('span'); rot.textContent = c.candidato ? `${c.rotulo} ${c.valor_fmt}` : c.rotulo;
+                el.append(cor, rot);
+                if (c.candidato) { const conf = document.createElement('b'); conf.textContent = c.confianca; el.appendChild(conf); }
+                el.onmousedown = (ev) => { ev.preventDefault(); qa.idx = i; confirmarQuickAdd(); };
+                caixa.appendChild(el);
+            });
+        }
+
+        function receberResultadoQA(msg) {
+            if (!qa.aberto || msg.req_id !== qa.reqId) return;      // resposta velha: ignora
+            const cands = (msg.candidatos || []).map(c => ({ ...c, candidato: true }));
+            qa.ambiguo = !!msg.ambiguo;
+            qa.chips = cands.length ? cands : (msg.tipos || []).map(t => ({ tipo: t.chave, rotulo: t.rotulo, cor: t.cor, candidato: false }));
+            qa.idx = (cands.length && !qa.ambiguo) ? 0 : -1;        // ambíguo ou sem candidato: o analista escolhe
+            desenharChipsQA();
+            if (qa.ambiguo) definirDicaQA('Serve para mais de um tipo: escolha com Tab ou clique', true);
+            else if (!cands.length) definirDicaQA('Tipo não reconhecido: escolha na lista (Tab ou clique)', true);
+            else definirDicaQA('Enter cria · Tab alterna o tipo · Esc cancela', false);
+        }
+
+        function confirmarQuickAdd() {
+            const texto = document.getElementById('qa-input').value.trim();
+            if (!texto) return;
+            const c = qa.chips[qa.idx];
+            if (!c) { definirDicaQA(qa.chips.length ? 'Escolha o tipo antes (Tab ou clique)' : 'Aguarde a detecção do tipo…', true); return; }
+            // Nó provisório tracejado, já no lugar do clique; o Python troca pelo definitivo (ou remove).
+            const tmpId = 'tmp_' + Math.random().toString(36).slice(2, 10);
+            const prov = {
+                id: tmpId, label: c.candidato ? c.valor_fmt : texto, tipo: c.tipo, x: qa.canvas.x, y: qa.canvas.y,
+                shape: 'dot', size: 14, borderWidth: 2, shapeProperties: { borderDashes: [4, 3] },
+                color: { background: 'rgba(0,0,0,0)', border: corDoTipo(c.tipo) },
+                font: { color: '#A1A1AA', size: baseFontSize, face: 'Segoe UI, -apple-system, sans-serif' }
+            };
+            rawNodes.push(prov); nodeIndexMap.set(tmpId, prov); nodesDataSet.add(prov);
+            sendValueToStreamlit({ tipo: "quick_add_commit", tmp_id: tmpId, tipo_entidade: c.tipo,
+                                   valor: texto, x: qa.canvas.x, y: qa.canvas.y, ts: Date.now() });
+            fecharQuickAdd();
+        }
+
+        document.getElementById('qa-input').addEventListener('input', function() {
+            clearTimeout(qa.timer);
+            const texto = this.value;
+            qa.chips = []; qa.idx = -1; desenharChipsQA();
+            if (!texto.trim()) { definirDicaQA('Enter cria · Tab alterna o tipo · Esc cancela', false); return; }
+            qa.timer = setTimeout(() => {
+                qa.reqId += 1;
+                sendValueToStreamlit({ tipo: "quick_add_detect", req_id: qa.reqId, texto, ts: Date.now() });
+            }, 150);
+        });
+        document.getElementById('qa-input').addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fecharQuickAdd(); return; }   // sem rastro
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                if (qa.chips.length) { qa.idx = (qa.idx + (e.shiftKey ? qa.chips.length - 1 : 1)) % qa.chips.length; desenharChipsQA(); }
+                return;
+            }
+            if (e.key === 'Enter') { e.preventDefault(); confirmarQuickAdd(); }
+        });
+        document.getElementById('qa-input').addEventListener('blur', function() {
+            setTimeout(() => { if (qa.aberto && document.activeElement !== this) fecharQuickAdd(); }, 150);
+        });
+
+        // Tecla N: o mesmo campo, no centro da tela.
+        document.addEventListener('keydown', function(e) {
+            if (e.key.toLowerCase() !== 'n' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || estaDigitando() || !network) return;
+            e.preventDefault();
+            const r = container.getBoundingClientRect();
+            const dom = { x: r.width / 2, y: r.height / 2 };
+            abrirQuickAdd(dom, network.DOMtoCanvas(dom));
+        });
+
+        // Colar (Ctrl+V com o canvas focado): cada linha vira um candidato; o Python abre a prévia.
+        container.addEventListener('mousemove', function(e) {
+            if (!network) return;
+            const r = container.getBoundingClientRect();
+            ultimoMouseCanvas = network.DOMtoCanvas({ x: e.clientX - r.left, y: e.clientY - r.top });
+        });
+        document.addEventListener('paste', function(e) {
+            if (estaDigitando() || !network) return;
+            const texto = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+            const linhas = texto.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+            if (!linhas.length) return;
+            e.preventDefault();
+            const r = container.getBoundingClientRect();
+            const p = ultimoMouseCanvas || network.DOMtoCanvas({ x: r.width / 2, y: r.height / 2 });
+            sendValueToStreamlit({ tipo: "paste_request", linhas: linhas.slice(0, 1000), x: p.x, y: p.y, ts: Date.now() });
+        });
 
         function ctxIsolar() { if (contextMenuNodeId) applyHighlight(contextMenuNodeId); ocultarTodosMenusContexto(); }
         function ctxAbrirDrawer() { if (contextMenuNodeId) { openInspector(contextMenuNodeId); applyHighlight(contextMenuNodeId); } ocultarTodosMenusContexto(); }
@@ -2119,6 +2282,11 @@
                 }
             });
             network.on("oncontext", handleContextMenu);
+            // Duplo clique no FUNDO abre o quick-add (sobre nó/aresta fica livre para outros usos).
+            network.on("doubleClick", function(params) {
+                if ((params.nodes && params.nodes.length) || (params.edges && params.edges.length)) return;
+                abrirQuickAdd(params.pointer.DOM, params.pointer.canvas);
+            });
             network.on("dragStart", function() {
                 ocultarTodosMenusContexto();
                 hoveredNodeIdTooltip = null;
@@ -2284,6 +2452,8 @@
                 aplicarSelecaoExterna(event.data.ids || []);
             } else if (event.data.type === "lcfo:graph_patch") {
                 aplicarPatchGrafo(event.data.patch);
+            } else if (event.data.type === "lcfo:quick_add_result") {
+                receberResultadoQA(event.data);
             }
         });
 

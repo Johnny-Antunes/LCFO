@@ -38,6 +38,8 @@ def render(m: ContextoMesa, lado: str) -> None:
         "chave_layout": chave_layout,
         "chave_grafo": chave_grafo,
         "eh_oficial": dossie_persistido,
+        # Nós do cluster oficial: o quick-add/colar não os duplica no overlay, só foca.
+        "ids_oficiais": set(cluster_obj["nodes"]) if cluster_obj else set(),
         "montar_payload": _montar_payload_atual,
         "sidebar_refresh": ctx.sidebar_container.refresh,
         "grafo": grafo,

@@ -225,37 +225,79 @@ def adicionar(id_sketch: str, nos: Iterable[Dict[str, Any]] = (), arestas: Itera
     return res
 
 
-def criar_entidade(id_sketch: str, tipo: str, valor: str, *, campos: Optional[dict] = None, rotulo: str = "",
-                   origem: str = "manual", id_execucao: Optional[str] = None, quem: Optional[str] = None) -> str:
-    """Entidade criada pelo analista (quick-add, formulário). Devolve o node_id canônico."""
+def canonico(tipo: str, valor: str):
+    """(TipoEntidade, valor canônico, node_id) ou ValueError — a mesma regra do quick-add e do colar."""
     t = tipos.obter(tipo)
     if not t:
         raise ValueError(f"tipo desconhecido: {tipo}")
     canon = t.normalizar(valor)
     if not canon or not t.validar(canon):
         raise ValueError(f"valor inválido para {t.rotulo}: {valor!r}")
+    return t, canon, t.node_id(canon)
+
+
+def _criar(conn, id_sketch: str, tipo: str, valor: str, campos: Optional[dict], rotulo: str, origem: str,
+           id_execucao: Optional[str], quem: str) -> Dict[str, str]:
+    """Uma entidade, dentro de uma transação já aberta. estado: novo | existente | reativado."""
+    t, canon, node_id = canonico(tipo, valor)
+    atual = conn.execute("SELECT removido_em FROM sketch_entidades WHERE id_sketch = ? AND node_id = ?",
+                         (id_sketch, node_id)).fetchone()
+    if atual is not None and not atual[0]:
+        return {"node_id": node_id, "estado": "existente"}         # já está no sketch: não duplica
+    if atual is not None:                                           # estava na lixeira: volta
+        conn.execute("""UPDATE sketch_entidades SET removido_em = NULL, removido_por = NULL, motivo_remocao = NULL,
+                        lote_remocao = NULL WHERE id_sketch = ? AND node_id = ?""", (id_sketch, node_id))
+        return {"node_id": node_id, "estado": "reativado"}
+    conn.execute(
+        """INSERT INTO sketch_entidades (id_sketch, node_id, tipo, valor, rotulo, campos_json, origem, id_execucao,
+           criado_em, criado_por) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (id_sketch, node_id, t.chave, canon, rotulo or "", json.dumps(campos or {}, ensure_ascii=False),
+         origem, id_execucao, agora(), quem))
+    return {"node_id": node_id, "estado": "novo"}
+
+
+def criar_entidade(id_sketch: str, tipo: str, valor: str, *, campos: Optional[dict] = None, rotulo: str = "",
+                   origem: str = "manual", id_execucao: Optional[str] = None, quem: Optional[str] = None,
+                   posicao: Optional[Dict[str, float]] = None, layout: str = "organico") -> str:
+    """Entidade criada pelo analista (quick-add, formulário). Devolve o node_id canônico."""
+    return criar_entidades(id_sketch, [{"tipo": tipo, "valor": valor, "campos": campos, "rotulo": rotulo, "posicao": posicao}],
+                           origem=origem, id_execucao=id_execucao, quem=quem, layout=layout)[0]["node_id"]
+
+
+def criar_entidades(id_sketch: str, itens: List[Dict[str, Any]], *, origem: str = "manual", id_execucao: Optional[str] = None,
+                    quem: Optional[str] = None, layout: str = "organico") -> List[Dict[str, str]]:
+    """
+    Várias entidades numa transação só (colar N linhas = um evento). Cada item: tipo, valor e,
+    opcionais, campos, rotulo, posicao {x, y}. Valor inválido levanta ValueError antes de gravar
+    qualquer coisa. A posição de quem é novo vai para sketch_posicoes (sobrevive à recarga).
+    """
     if origem not in ORIGENS_ENTIDADE:
         raise ValueError(f"origem inválida: {origem}")
-    node_id = t.node_id(canon)
+    for it in itens:
+        canonico(it["tipo"], it["valor"])                         # valida tudo antes de abrir a transação
     quem = quem if quem is not None else usuario_atual()
+    out = []
     with transacao() as conn:
-        atual = conn.execute("SELECT removido_em FROM sketch_entidades WHERE id_sketch = ? AND node_id = ?",
-                             (id_sketch, node_id)).fetchone()
-        if atual is not None and not atual[0]:
-            return node_id                       # já está no sketch: não duplica
-        if atual is not None:                    # estava na lixeira: volta
-            conn.execute("""UPDATE sketch_entidades SET removido_em = NULL, removido_por = NULL, motivo_remocao = NULL,
-                            lote_remocao = NULL WHERE id_sketch = ? AND node_id = ?""", (id_sketch, node_id))
-            registrar_evento(conn, id_sketch, "reativar", "entidade", node_id, {}, quem)
-            return node_id
-        conn.execute(
-            """INSERT INTO sketch_entidades (id_sketch, node_id, tipo, valor, rotulo, campos_json, origem, id_execucao,
-               criado_em, criado_por) VALUES (?,?,?,?,?,?,?,?,?,?)""",
-            (id_sketch, node_id, t.chave, canon, rotulo or "", json.dumps(campos or {}, ensure_ascii=False),
-             origem, id_execucao, agora(), quem))
-        registrar_evento(conn, id_sketch, "criar_entidade", "entidade", node_id,
-                         {"tipo": t.chave, "origem": origem, "campos": sorted(campos or {})}, quem)
-    return node_id
+        ts = agora()
+        for it in itens:
+            r = _criar(conn, id_sketch, it["tipo"], it["valor"], it.get("campos"), it.get("rotulo") or "", origem, id_execucao, quem)
+            pos = it.get("posicao")
+            if pos and r["estado"] != "existente":
+                conn.execute(
+                    """INSERT INTO sketch_posicoes (id_sketch, node_id, layout, x, y, fixado, atualizado_em) VALUES (?,?,?,?,?,0,?)
+                       ON CONFLICT(id_sketch, node_id, layout) DO UPDATE SET x = excluded.x, y = excluded.y,
+                       atualizado_em = excluded.atualizado_em""", (id_sketch, r["node_id"], layout, float(pos["x"]), float(pos["y"]), ts))
+            out.append(r)
+        mudou = [r for r in out if r["estado"] != "existente"]
+        if mudou:
+            acao = "criar_entidade" if len(itens) == 1 and mudou[0]["estado"] == "novo" else (
+                "reativar" if len(itens) == 1 else "criar_entidades")
+            registrar_evento(conn, id_sketch, acao, "entidade" if len(itens) == 1 else "lote",
+                             mudou[0]["node_id"] if len(itens) == 1 else (id_execucao or ""),
+                             {"nos": _lista_curta([r["node_id"] for r in mudou]), "origem": origem,
+                              "reativados": [r["node_id"] for r in mudou if r["estado"] == "reativado"],
+                              "campos": sorted(set().union(*[set(it.get("campos") or {}) for it in itens]))}, quem)
+    return out
 
 
 def criar_vinculo(id_sketch: str, de_id: str, para_id: str, *, rotulo: str = "", direcao: str = "de_para",
@@ -504,12 +546,16 @@ def _aresta_vis(r: sqlite3.Row) -> Dict[str, Any]:
     return e
 
 
-def carregar_overlay(id_sketch: str) -> Dict[str, Dict[str, Dict[str, Any]]]:
-    """Nós e vínculos ATIVOS do sketch, no formato do vis (o mesmo do antigo nos_extras_json)."""
+def carregar_overlay(id_sketch: str, layout: str = "organico") -> Dict[str, Dict[str, Dict[str, Any]]]:
+    """Nós e vínculos ATIVOS do sketch, no formato do vis (o mesmo do antigo nos_extras_json),
+    com a posição salva no layout (quem não tem posição entra em órbita no iframe)."""
     conn = database.get_db_connection()
     try:
         nos = {r["node_id"]: _no_vis(r) for r in conn.execute(
             "SELECT * FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NULL ORDER BY criado_em, rowid", (id_sketch,))}
+        for r in conn.execute("SELECT node_id, x, y FROM sketch_posicoes WHERE id_sketch = ? AND layout = ?", (id_sketch, layout)):
+            if r["node_id"] in nos:
+                nos[r["node_id"]]["x"], nos[r["node_id"]]["y"] = r["x"], r["y"]
         arestas = {r["id"]: _aresta_vis(r) for r in conn.execute(
             "SELECT * FROM sketch_vinculos WHERE id_sketch = ? AND removido_em IS NULL ORDER BY criado_em, rowid", (id_sketch,))}
         return {"nodes": nos, "edges": arestas}

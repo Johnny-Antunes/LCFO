@@ -11,7 +11,7 @@ from nicegui import ui
 
 from lcfo_ui.config import TEM_ENRICH_ENGINE, enriquecer_entidade_local
 from lcfo_ui.servicos import resetar_layout_caso, salvar_posicoes_layout_caso
-from lcfo_ui import lixeira, overlay
+from lcfo_ui import lixeira, overlay, quick_add
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -105,6 +105,12 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
             tratar_reset_layout(valor, contexto)
         elif tipo_ev == "enrich_request":
             tratar_enrich(valor, contexto)
+        elif tipo_ev == "quick_add_detect":
+            quick_add.tratar_detect(ctx, contexto, valor)
+        elif tipo_ev == "quick_add_commit":
+            quick_add.tratar_commit(ctx, contexto, valor)
+        elif tipo_ev == "paste_request":
+            quick_add.tratar_colar(ctx, contexto, valor)
         elif tipo_ev == "remove_request":
             lixeira.abrir_dialogo_remocao(ctx, contexto, list(valor.get("nodeIds") or []), list(valor.get("edgeIds") or []))
         elif tipo_ev == "isolate_request" and valor.get("nodeId"):
