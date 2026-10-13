@@ -77,11 +77,11 @@ def test_criar_entidade_manual_normaliza_e_valida(sketch):
 
 def test_campo_primario_nao_e_editavel(sketch):
     nid = repo.criar_entidade(sketch, "telefone", "(11) 98765-4321")
-    repo.atualizar_entidade(sketch, nid, campos={"operadora": "X"}, nota="ligou duas vezes", aparencia={"flag": "vermelha"})
+    repo.atualizar_entidade(sketch, nid, campos={"operadora": "X"}, nota="ligou duas vezes", aparencia={"flag": "red"})
     with pytest.raises(ValueError):
         repo.atualizar_entidade(sketch, nid, campos={"telefone": "11900000000"})
     no = repo.carregar_overlay(sketch)["nodes"][nid]
-    assert no["aparencia"] == {"flag": "vermelha"} and no["tem_nota"]
+    assert no["aparencia"] == {"flag": "red"} and no["tem_nota"] and no["borderWidth"] == 4
 
 
 def test_vinculo_manual_hipotese_tracejado(sketch):
@@ -185,3 +185,28 @@ def test_migracao_preserva_o_payload_e_e_idempotente(sketch, banco_temporario):
     assert repo.migrar_nos_extras() == {"sketches": 0, "nos": 0, "vinculos": 0, "ignorados": [], "backup": None}
     assert repo.contar_entidades(vazio) == 0
     assert json.loads(database.carregar_sketch(sketch)["nos_extras_json"])["nodes"]       # JSON intacto (só leitura)
+
+
+
+# ------------------------------------------------------------------ item 9: anotações, aparência, flags
+def test_anotar_oficial_cria_anotacao_sem_tocar_o_dado(sketch):
+    oficial = "CPF_52998224725"                                         # não está no sketch: é do cluster
+    assert repo.anotar(sketch, oficial, nota="<p>visto no local</p>", aparencia={"cor": "verde", "forma": "losango", "flag": "red"}) == "anotacao"
+    ov = repo.carregar_overlay(sketch)
+    assert oficial not in ov["nodes"] and ov["anotacoes"][oficial]["aparencia"]["forma"] == "losango"
+    d = repo.detalhes(sketch, oficial)
+    assert d["oficial"] and d["nota"] == "<p>visto no local</p>" and d["nota_por"]["quem"]
+    con = sqlite3.connect(database.DB_PATH)
+    assert con.execute("SELECT COUNT(*) FROM assistencias").fetchone()[0] == 0          # nada na base oficial
+    con.close()
+
+
+def test_aparencia_vira_estilo_e_valores_invalidos_sao_ignorados(sketch):
+    nid = repo.criar_entidade(sketch, "placa", "ABC1D23")
+    assert repo.anotar(sketch, nid, aparencia={"cor": "rosa", "tamanho": "G", "forma": "xis", "flag": "roxa"}) == "entidade"
+    no = repo.carregar_overlay(sketch)["nodes"][nid]
+    assert no["aparencia"] == {"cor": "rosa", "tamanho": "G"} and no["size"] == 28 and no["color"]["background"] == "#A84F7A"
+    e = repo.estilo_no("placa", {})
+    assert e["color"]["background"] == tipos.obter("placa").cor[0] and e["flag"] is None
+    repo.salvar_rotulos_flags(sketch, {"red": "laranja confirmado", "xx": "ignorado"})
+    assert repo.rotulos_flags(sketch) == {"red": "laranja confirmado"}

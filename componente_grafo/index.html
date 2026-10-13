@@ -917,6 +917,10 @@
         </div>
         <div id="tab-details" class="drawer-tab-content active">
             <button class="enrich-cta-btn" onclick="dispararEnrich()">Enriquecer Vínculos (Enrich)</button>
+            <button class="enrich-cta-btn" style="margin-top:6px; background:transparent; border:1px solid var(--border); color:var(--text);"
+                    onclick="if (currentInspectedNodeId) sendValueToStreamlit({ tipo: 'node_select', node_id: currentInspectedNodeId, ts: Date.now() })">
+                Editar campos, nota e aparência…</button>
+            <div id="drawer-origem" style="font-size:10px; color:var(--text-muted); margin-top:8px;"></div>
             <div class="drawer-section" style="margin-top:12px;">
                 <div class="drawer-field"><span class="field-label">Identificador:</span><span id="drawer-val" class="field-value"></span></div>
                 <div id="drawer-row-nome" class="drawer-field" style="display:none;"><span class="field-label">Nome:</span><span id="drawer-nome" class="field-value"></span></div>
@@ -969,6 +973,7 @@
         const container = document.getElementById('network');
 
         const FLAG_CORES = { red: '#EF4444', orange: '#F97316', blue: '#3B82F6', green: '#22C55E', yellow: '#EAB308' };
+        let rotulosFlags = {};                 // significado de cada cor neste sketch (editável no painel de aparência)
         const EDGE_COLOR_DIMMED = 'rgba(120, 120, 120, 0.28)';
         let edgeOriginalStyleMap = new Map();
 
@@ -1324,6 +1329,8 @@
             const lista = tiposPayload.concat(Object.keys(contagem).filter(k => !conhecidos.has(k))
                 .map(k => ({ chave: k, rotulo: k, cor: { bg: '#4A4A4A' } })));
             caixa.innerHTML = '';
+            const flags = {};
+            rawNodes.forEach(n => { if (n.flag) flags[n.flag] = (flags[n.flag] || 0) + 1; });
             lista.filter(t => contagem[t.chave]).forEach(t => {
                 const linha = document.createElement('label'); linha.className = 'filter-row';
                 const cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.tipo = t.chave;
@@ -1333,6 +1340,16 @@
                 const qtd = document.createElement('span'); qtd.className = 'flt-qtd'; qtd.textContent = contagem[t.chave];
                 linha.append(cb, cor, rot, qtd); caixa.appendChild(linha);
             });
+            if (Object.keys(flags).length) {                  // legenda das flags presentes (com o significado no sketch)
+                const tit = document.createElement('div'); tit.className = 'filter-popover-title'; tit.style.marginTop = '8px'; tit.textContent = 'Flags';
+                caixa.appendChild(tit);
+                Object.entries(flags).forEach(([f, q]) => {
+                    const l = document.createElement('div'); l.className = 'filter-row';
+                    l.innerHTML = `<span class="flt-cor" style="background:${FLAG_CORES[f] || '#888'}"></span><span></span><span class="flt-qtd">${q}</span>`;
+                    l.children[1].textContent = rotulosFlags[f] || f;
+                    caixa.appendChild(l);
+                });
+            }
         }
 
         function aplicarFiltroTipo() {
@@ -2287,6 +2304,8 @@
             const updatePayload = { id: contextMenuNodeId, borderWidth: novaCor ? 4 : (contextMenuNodeId === masterHubId ? 3.5 : 1.2) };
             if (bordaCor) updatePayload.color = { ...(nodeObj.color || {}), border: bordaCor };
             nodesDataSet.update(updatePayload);
+            // a flag agora persiste: o Python grava (anotação, se o nó for oficial) e responde com o estilo final
+            sendValueToStreamlit({ tipo: "entity_update", node_id: contextMenuNodeId, aparencia: { flag: novaCor }, ts: Date.now() });
             ocultarTodosMenusContexto();
         }
 
@@ -2411,6 +2430,11 @@
             document.getElementById('drawer-community').innerText = nodeObj.community !== undefined ? `Grupo #${nodeObj.community}` : 'Principal';
             if (nodeObj.tipo === "cpf" && nodeObj.nome_titular) { rowNome.style.display = "flex"; document.getElementById('drawer-nome').innerText = nodeObj.nome_titular; }
             else { rowNome.style.display = "none"; }
+            const origens = { manual: 'criado pelo analista', pivo: 'trazido por pivô/Enrich', importacao: 'importado' };
+            document.getElementById('drawer-origem').textContent = [
+                nodeObj.origem ? `Origem: ${origens[nodeObj.origem] || nodeObj.origem}` : 'Origem: base oficial (blacklist)',
+                nodeObj.flag ? `Flag: ${rotulosFlags[nodeObj.flag] || nodeObj.flag}` : '',
+                nodeObj.tem_nota ? 'tem nota' : ''].filter(Boolean).join(' · ');
             switchDrawerTab('details');
 
             const vizinhos = adjacencyMap.get(nodeId) || [];
@@ -2625,7 +2649,7 @@
         }
 
         // ---------------------------------------------------------------- salvamento em lote + indicador
-        const ESCRITAS = new Set(['quick_add_commit', 'edge_create', 'edge_update', 'pin_nodes']);
+        const ESCRITAS = new Set(['quick_add_commit', 'edge_create', 'edge_update', 'pin_nodes', 'entity_update']);
         let posPendentes = {}, timerPos = null, revPos = 0, ultimoLotePos = null, timerSalvo = null;
         function definirSalvamento(estado) {
             const el = document.getElementById('indicador-salvo'); if (!el) return;
@@ -2887,6 +2911,7 @@
             nodesDataSet.add(rawNodes); edgesDataSet.add(rawEdges);
             if (Array.isArray(novosDados.tipos)) tiposPayload = novosDados.tipos;
             if (novosDados.posicoes_por_layout) posicoesPorLayout = novosDados.posicoes_por_layout;
+            if (novosDados.rotulos_flags) rotulosFlags = novosDados.rotulos_flags;
             if (novosDados.sugestoes_vinculo) sugestoesVinculo = novosDados.sugestoes_vinculo;
             if (Array.isArray(novosDados.pivos)) catalogoPivos = novosDados.pivos;
             montarFiltrosTipo();
@@ -2937,6 +2962,9 @@
                 receberPosicoesSalvas(event.data);
             } else if (event.data.type === "lcfo:quick_add_result") {
                 receberResultadoQA(event.data);
+            } else if (event.data.type === "lcfo:rotulos_flags") {
+                rotulosFlags = event.data.rotulos || {};
+                montarFiltrosTipo();
             } else if (event.data.type === "lcfo:filtro_execucao") {
                 aplicarFiltroExecucao(event.data);
             }

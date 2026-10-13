@@ -225,3 +225,49 @@ async def test_posicoes_salvas_em_lote_sobrevivem_a_recarga(user: User, mensagen
         assert cg["montar_payload"]("arvore")["posicoes_por_layout"]["arvore"][b]["fixado"] is True
     finally:
         _limpar_rastro(sk, inicio)
+
+
+# ------------------------------------------------------------------ item 9: painel editável, notas, flag
+async def test_flag_nota_e_campos_persistem(user: User, mensagens) -> None:
+    import asyncio
+    from nicegui import ui
+    from tests.test_fumaca import _clicar
+    await _abrir_primeira_mesa(user)
+    ctx = _ctx_da_sessao(user)
+    sk, inicio = ctx.st.sketch_ativo_id, sketch_repo.agora()
+    chave = _chave_do_grafo(user)
+    a, _ = _par_oficial()
+    if sketch_repo.detalhes(sk, a)["origem"]:
+        pytest.skip("o nó oficial já tem anotação real neste sketch")
+    try:
+        _enviar_do_iframe(user, chave, {"tipo": "entity_update", "node_id": a, "aparencia": {"flag": "red"}})
+        await _esperar()
+        upd = mensagens[-1]["patch"]["update"]["nodes"][0]
+        assert upd["id"] == a and upd["flag"] == "red" and upd["borderWidth"] == 4
+        cg = next(iter(ctx.st.contexto_grafo_ativo.values()))
+        no = next(n for n in cg["montar_payload"]("organico")["nodes"] if n["id"] == a)
+        assert no["flag"] == "red"                                                   # sobrevive à recarga
+        assert sketch_repo.detalhes(sk, a)["origem"] == "anotacao_oficial"           # o dado oficial não muda
+
+        _enviar_do_iframe(user, chave, {"tipo": "node_select", "node_id": a})
+        await user.should_see("base oficial (anotação por cima)", retries=20)
+        ed = user.find(ui.editor).elements.pop()
+        ed.value = "<p>visto no endereço</p>"
+        for _ in range(30):                                                          # salva sozinho ~800 ms depois
+            await asyncio.sleep(0.1)
+            if sketch_repo.detalhes(sk, a)["nota"]:
+                break
+        assert sketch_repo.detalhes(sk, a)["nota"] == "<p>visto no endereço</p>"
+        await user.should_see("salvo", retries=20)
+
+        x = sketch_repo.criar_entidade(sk, "placa", "ZZZ9Z97")
+        _enviar_do_iframe(user, chave, {"tipo": "node_select", "node_id": x})
+        await user.should_see("Salvar campos", retries=20)
+        modelo = next(i for i in user.find(ui.input).elements if (i.props.get("label") or "").startswith("Modelo"))
+        modelo.value = "GOL"
+        await _clicar(user, [b for b in user.find(ui.button).elements if b.text == "Salvar campos"])
+        await _esperar()
+        assert sketch_repo.detalhes(sk, x)["campos"]["modelo"] == "GOL"
+    finally:
+        ctx.st.nos_enriquecidos.pop(sk, None)
+        _limpar_rastro(sk, inicio)

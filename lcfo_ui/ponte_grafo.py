@@ -12,7 +12,7 @@ from nicegui import ui
 from lcfo_ui.config import TEM_ENRICH_ENGINE, enriquecer_entidade_local
 from lcfo_ui.servicos import resetar_layout_caso, salvar_posicoes_layout_caso
 from lcfo_dominio import pivos, sketch_repo
-from lcfo_ui import fusao_ui, lixeira, overlay, pivos_ui, quick_add, vinculos
+from lcfo_ui import detalhes_ui, fusao_ui, lixeira, overlay, pivos_ui, quick_add, vinculos
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -153,6 +153,10 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
             vinculos.tratar_atualizar(ctx, contexto, valor)
         elif tipo_ev == "pivot_request" and valor.get("pivo") in pivos.CATALOGO:
             pivos_ui.abrir_folha(ctx, contexto, valor["pivo"], list(valor.get("nodeIds") or []))
+        elif tipo_ev == "node_select" and valor.get("node_id"):
+            detalhes_ui.abrir_painel(ctx, contexto, valor["node_id"])
+        elif tipo_ev == "entity_update" and valor.get("node_id"):
+            detalhes_ui.tratar_atualizacao(ctx, contexto, valor)
         elif tipo_ev == "merge_request":
             fusao_ui.abrir_dialogo_fusao(ctx, contexto, list(valor.get("ids") or []))
         elif tipo_ev == "remove_request":

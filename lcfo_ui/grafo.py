@@ -197,6 +197,13 @@ def montar_payload_grafo(st: SessionState, identificador_caso, tem_cluster, clus
     ids_arestas = {e.get("id") for e in vis_edges if e.get("id")}
     vis_edges = vis_edges + [e for eid, e in balde["edges"].items() if eid not in ids_arestas]
 
+    # Anotações sobre nós oficiais (nota, aparência, flag): o nó vem do cluster, o estilo vem da anotação.
+    for n in vis_nodes:
+        an = balde.get("anotacoes", {}).get(n["id"])
+        if an and (an.get("aparencia") or an.get("tem_nota")):
+            n.update(sketch_repo.estilo_no(n.get("tipo", ""), an.get("aparencia"), is_hub=(n["id"] == hub_id),
+                                           tem_nota=an.get("tem_nota", False)))
+
     # Posições arrumadas à mão (todos os layouts) ficam em sketch_posicoes e vencem as calculadas.
     posicoes_por_layout: Dict[str, Dict[str, Any]] = {}
     if identificador_caso and identificador_caso != "DESCOBERTA":
@@ -214,6 +221,7 @@ def montar_payload_grafo(st: SessionState, identificador_caso, tem_cluster, clus
     payload = {
         "nodes": vis_nodes, "edges": vis_edges, "hub_id": hub_id,
         "posicoes_por_layout": posicoes_por_layout,
+        "rotulos_flags": sketch_repo.rotulos_flags(identificador_caso) if identificador_caso != "DESCOBERTA" else {},
         "target_node_id": st.entidade_foco or "", "layout_ativo": layout_ativo,
         "base_font_size": FONT_PADRAO,
         # Registro de tipos (chave, rótulo, cor, ícone): o iframe monta filtros e legenda a partir dele.

@@ -25,16 +25,29 @@ PICTOGRAMAS = {
 }
 
 
-@lru_cache(maxsize=256)
-def svg_no(icone: str, cor_bg: str, cor_borda: str, is_hub: bool = False) -> str:
-    """Data URI do nó: círculo na cor do tipo com o pictograma branco (hub: borda laranja grossa)."""
-    stroke_w = "3.5" if is_hub else "1.8"
-    borda_final = "#FF7300" if is_hub else cor_borda
+# Contorno do nó (aparência escolhida pelo analista, item 9); o pictograma do tipo fica dentro.
+FORMAS = {
+    "circulo": '<circle cx="24" cy="24" r="21" {a}/>',
+    "quadrado": '<rect x="4" y="4" width="40" height="40" rx="7" {a}/>',
+    "losango": '<polygon points="24,2 46,24 24,46 2,24" {a}/>',
+    "hexagono": '<polygon points="24,2 43,13 43,35 24,46 5,35 5,13" {a}/>',
+    "triangulo": '<polygon points="24,3 46,43 2,43" {a}/>',
+}
+
+
+@lru_cache(maxsize=512)
+def svg_no(icone: str, cor_bg: str, cor_borda: str, is_hub: bool = False, forma: str = "circulo", realce: str = "") -> str:
+    """Data URI do nó: contorno na cor do tipo com o pictograma branco (hub: borda laranja grossa).
+    `realce` = cor da flag: vai na borda do próprio desenho (num nó-imagem o vis ignora a cor de borda)."""
+    stroke_w = "3.5" if (is_hub or realce) else "1.8"
+    borda_final = realce or ("#FF7300" if is_hub else cor_borda)
     path_icon = PICTOGRAMAS.get(icone, PICTOGRAMAS["empresa"])
+    contorno = FORMAS.get(forma, FORMAS["circulo"]).format(a=f'fill="{cor_bg}" stroke="{borda_final}" stroke-width="{stroke_w}"')
+    desloc = "translate(12, 15)" if forma == "triangulo" else "translate(12, 12)"
     svg_raw = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">'
-        f'<circle cx="24" cy="24" r="21" fill="{cor_bg}" stroke="{borda_final}" stroke-width="{stroke_w}"/>'
-        f'<g transform="translate(12, 12)">{path_icon}</g>'
+        f'{contorno}'
+        f'<g transform="{desloc}">{path_icon}</g>'
         f'</svg>'
     )
     return f"data:image/svg+xml;utf8,{urllib.parse.quote(svg_raw)}"

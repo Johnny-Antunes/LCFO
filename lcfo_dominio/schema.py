@@ -80,3 +80,5 @@ def garantir_schema(cursor: sqlite3.Cursor) -> None:
         cursor.execute("ALTER TABLE caso_sketches ADD COLUMN versao INTEGER DEFAULT 0")
     if colunas and "extras_migrado" not in colunas:
         cursor.execute("ALTER TABLE caso_sketches ADD COLUMN extras_migrado INTEGER DEFAULT 0")
+    if colunas and "flags_json" not in colunas:                   # significado de cada cor de flag, por sketch (item 9)
+        cursor.execute("ALTER TABLE caso_sketches ADD COLUMN flags_json TEXT DEFAULT '{}'")

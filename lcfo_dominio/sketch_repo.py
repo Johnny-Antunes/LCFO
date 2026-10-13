@@ -479,6 +479,121 @@ def carregar_posicoes(id_sketch: str, layout: str) -> Dict[str, Dict[str, float]
         conn.close()
 
 
+# ------------------------------------------------------------------ aparência, notas e anotações (item 9)
+CORES_APARENCIA = {"azul": ("#3C6FA8", "#5A94D6"), "vermelho": ("#B94A3C", "#E0684F"), "roxo": ("#6D4FA8", "#9273D6"),
+                   "verde": ("#4A7A5A", "#6BA57D"), "ambar": ("#A8843C", "#D6AA5A"), "rosa": ("#A84F7A", "#D6739F"),
+                   "ciano": ("#3F7F86", "#5FA8B0"), "cinza": ("#4A4A4A", "#767676")}
+FORMAS_APARENCIA = ("circulo", "quadrado", "losango", "hexagono", "triangulo")
+TAMANHOS_APARENCIA = {"P": 14, "M": 20, "G": 28}
+FLAGS = {"red": "#EF4444", "orange": "#F97316", "blue": "#3B82F6", "green": "#22C55E", "yellow": "#EAB308"}
+
+
+def validar_aparencia(ap: Optional[dict]) -> dict:
+    ap = dict(ap or {})
+    out = {}
+    if ap.get("cor") in CORES_APARENCIA:
+        out["cor"] = ap["cor"]
+    if ap.get("forma") in FORMAS_APARENCIA:
+        out["forma"] = ap["forma"]
+    if ap.get("tamanho") in TAMANHOS_APARENCIA:
+        out["tamanho"] = ap["tamanho"]
+    if ap.get("flag") in FLAGS:
+        out["flag"] = ap["flag"]
+    return out
+
+
+def estilo_no(tipo: str, aparencia: Optional[dict], is_hub: bool = False, tem_nota: bool = False) -> Dict[str, Any]:
+    """Propriedades visuais do vis para um nó com essa aparência (vazia = o padrão do tipo)."""
+    t = tipos.obter(tipo)
+    ap = validar_aparencia(aparencia)
+    bg, borda = CORES_APARENCIA.get(ap.get("cor"), t.cor if t else ("#4A4A4A", "#767676"))
+    from lcfo_dominio.icones import svg_no
+    flag = ap.get("flag")
+    cor_borda = FLAGS[flag] if flag else ("#FF7300" if is_hub else borda)
+    return {"image": svg_no(t.icone if t else "empresa", bg, borda, is_hub, ap.get("forma", "circulo"), FLAGS.get(flag, "")),
+            "color": {"background": bg, "border": cor_borda}, "size": TAMANHOS_APARENCIA.get(ap.get("tamanho"), 26 if is_hub else 20),
+            "borderWidth": 4 if flag else (3.5 if is_hub else 1.2), "flag": flag, "aparencia": ap, "tem_nota": bool(tem_nota)}
+
+
+def anotar(id_sketch: str, node_id: str, *, nota: Optional[str] = None, aparencia: Optional[dict] = None,
+           campos: Optional[dict] = None, quem: Optional[str] = None) -> str:
+    """
+    Nota/aparência/campos de uma entidade. Do analista: atualiza a própria linha. Oficial (do
+    cluster): cria/atualiza uma anotação por cima (origem 'anotacao_oficial') — o dado oficial
+    nunca é sobrescrito. Devolve 'entidade' ou 'anotacao'.
+    """
+    quem = quem if quem is not None else usuario_atual()
+    ap = validar_aparencia(aparencia) if aparencia is not None else None
+    with transacao() as conn:
+        r = conn.execute("SELECT origem, campos_json FROM sketch_entidades WHERE id_sketch = ? AND node_id = ? AND removido_em IS NULL",
+                         (id_sketch, node_id)).fetchone()
+        alvo = "entidade" if r is not None and r["origem"] != "anotacao_oficial" else "anotacao"
+        if r is None:
+            t = tipos.tipo_do_id(node_id)
+            conn.execute(
+                """INSERT INTO sketch_entidades (id_sketch, node_id, tipo, valor, origem, criado_em, criado_por)
+                   VALUES (?,?,?,?,'anotacao_oficial',?,?)
+                   ON CONFLICT(id_sketch, node_id) DO UPDATE SET removido_em = NULL, removido_por = NULL,
+                   motivo_remocao = NULL, lote_remocao = NULL""",
+                (id_sketch, node_id, t.chave if t else "empresa", tipos.valor_do_id(node_id), agora(), quem))
+        sets, vals, det = [], [], {}
+        if nota is not None:
+            sets.append("nota = ?"); vals.append(nota); det["nota"] = True
+        if ap is not None:
+            sets.append("aparencia_json = ?"); vals.append(json.dumps(ap, ensure_ascii=False)); det["aparencia"] = ap
+        if campos is not None:
+            t = tipos.tipo_do_id(node_id)
+            if {c.nome for c in (t.campos if t else ()) if c.primario} & set(campos):
+                raise ValueError("o campo primário é a identidade: para mudá-lo, funda ou recrie a entidade")
+            atuais = json.loads((r["campos_json"] if r is not None else None) or "{}")
+            sets.append("campos_json = ?"); vals.append(json.dumps({**atuais, **campos}, ensure_ascii=False)); det["campos"] = sorted(campos)
+        if sets:
+            conn.execute(f"UPDATE sketch_entidades SET {', '.join(sets)} WHERE id_sketch = ? AND node_id = ?", (*vals, id_sketch, node_id))
+        registrar_evento(conn, id_sketch, "anotar" if alvo == "anotacao" else "atualizar_entidade", "entidade", node_id, det, quem)
+    return alvo
+
+
+def detalhes(id_sketch: str, node_id: str) -> Dict[str, Any]:
+    """Para o painel de edição: linha do sketch (ou anotação), campos, nota, aparência e origem."""
+    conn = database.get_db_connection()
+    try:
+        r = conn.execute("SELECT * FROM sketch_entidades WHERE id_sketch = ? AND node_id = ? AND removido_em IS NULL",
+                         (id_sketch, node_id)).fetchone()
+        ex = None
+        if r is not None and r["id_execucao"]:
+            ex = conn.execute("SELECT pivo, parametros_json, iniciado_em, usuario FROM sketch_execucoes WHERE id = ?",
+                              (r["id_execucao"],)).fetchone()
+        ultima_nota = conn.execute("""SELECT quem, quando FROM sketch_eventos WHERE id_sketch = ? AND alvo_id = ?
+                                      AND detalhe_json LIKE '%"nota": true%' ORDER BY id DESC LIMIT 1""", (id_sketch, node_id)).fetchone()
+    finally:
+        conn.close()
+    oficial = r is None or r["origem"] == "anotacao_oficial"
+    return {"node_id": node_id, "oficial": oficial, "origem": None if r is None else r["origem"],
+            "campos": json.loads(r["campos_json"] or "{}") if r is not None else {},
+            "nota": (r["nota"] or "") if r is not None else "",
+            "aparencia": json.loads(r["aparencia_json"] or "{}") if r is not None and r["aparencia_json"] else {},
+            "criado_em": None if r is None else r["criado_em"], "criado_por": None if r is None else r["criado_por"],
+            "id_execucao": None if r is None else r["id_execucao"],
+            "execucao": dict(ex) if ex else None,
+            "nota_por": dict(ultima_nota) if ultima_nota else None}
+
+
+def rotulos_flags(id_sketch: str) -> Dict[str, str]:
+    conn = database.get_db_connection()
+    try:
+        r = conn.execute("SELECT flags_json FROM caso_sketches WHERE id_sketch = ?", (id_sketch,)).fetchone()
+        return json.loads(r[0]) if r and r[0] else {}
+    finally:
+        conn.close()
+
+
+def salvar_rotulos_flags(id_sketch: str, rotulos: Dict[str, str], quem: Optional[str] = None) -> None:
+    rotulos = {k: str(v).strip()[:60] for k, v in rotulos.items() if k in FLAGS and str(v).strip()}
+    with transacao() as conn:
+        conn.execute("UPDATE caso_sketches SET flags_json = ? WHERE id_sketch = ?", (json.dumps(rotulos, ensure_ascii=False), id_sketch))
+        registrar_evento(conn, id_sketch, "rotulos_flags", "sketch", id_sketch, rotulos, quem)
+
+
 # ------------------------------------------------------------------ leitura (overlay do payload)
 def _no_vis(r: sqlite3.Row) -> Dict[str, Any]:
     extra = json.loads(r["extra_json"] or "{}")
@@ -502,10 +617,11 @@ def _no_vis(r: sqlite3.Row) -> Dict[str, Any]:
     no["origem"] = r["origem"]
     if r["id_execucao"]:
         no["id_execucao"] = r["id_execucao"]
-    if r["aparencia_json"]:
-        no["aparencia"] = json.loads(r["aparencia_json"])
-    if r["nota"]:
-        no["tem_nota"] = True
+    if r["aparencia_json"] or r["nota"]:
+        ap = json.loads(r["aparencia_json"] or "{}")
+        if ap:
+            no.update(estilo_no(r["tipo"], ap, tem_nota=bool(r["nota"])))
+        no["tem_nota"] = bool(r["nota"])
     return no
 
 
