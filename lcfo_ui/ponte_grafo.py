@@ -11,7 +11,7 @@ from nicegui import ui
 
 from lcfo_ui.config import TEM_ENRICH_ENGINE, enriquecer_entidade_local
 from lcfo_ui.servicos import resetar_layout_caso, salvar_posicoes_layout_caso
-from lcfo_ui import lixeira, overlay, quick_add, vinculos
+from lcfo_ui import fusao_ui, lixeira, overlay, quick_add, vinculos
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -115,6 +115,8 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
             vinculos.tratar_criar(ctx, contexto, valor)
         elif tipo_ev == "edge_update":
             vinculos.tratar_atualizar(ctx, contexto, valor)
+        elif tipo_ev == "merge_request":
+            fusao_ui.abrir_dialogo_fusao(ctx, contexto, list(valor.get("ids") or []))
         elif tipo_ev == "remove_request":
             lixeira.abrir_dialogo_remocao(ctx, contexto, list(valor.get("nodeIds") or []), list(valor.get("edgeIds") or []))
         elif tipo_ev == "isolate_request" and valor.get("nodeId"):

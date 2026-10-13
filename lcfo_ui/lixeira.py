@@ -18,7 +18,7 @@ from typing import Any, Dict, List
 
 from nicegui import ui
 
-from lcfo_dominio import sketch_repo
+from lcfo_dominio import fusao, sketch_repo
 from lcfo_ui import overlay
 from lcfo_ui.servicos import ocultar_no_do_caso
 
@@ -219,6 +219,13 @@ def render_aba_lixeira(ctx: "Pagina", identificador: str) -> None:
                     'text-[11px] text-gray-400')
                 ui.label(f"{l.get('motivo') or 'sem motivo'} · {l.get('quem') or '—'} · {_fmt_quando(l.get('quando'))}").classes(
                     'text-[10px] text-[#71717A]')
-                ui.button('Restaurar', icon='restore', color=None,
-                          on_click=lambda lote=l["lote"]: restaurar_lote(ctx, identificador, lote)).props(
-                    'flat dense no-caps size=sm').classes('self-end text-[11px] text-[#FF7300]')
+                if fusao.eh_lote_de_fusao(l.get("motivo") or ""):
+                    # lote de fusão: restaurar só as absorvidas deixaria os vínculos duplicados — desfaz a fusão inteira
+                    from lcfo_ui import fusao_ui
+                    ui.button('Desfazer fusão', icon='call_split', color=None,
+                              on_click=lambda lote=l["lote"]: fusao_ui.desfazer(ctx, identificador, lote)).props(
+                        'flat dense no-caps size=sm').classes('self-end text-[11px] text-[#FF7300]')
+                else:
+                    ui.button('Restaurar', icon='restore', color=None,
+                              on_click=lambda lote=l["lote"]: restaurar_lote(ctx, identificador, lote)).props(
+                        'flat dense no-caps size=sm').classes('self-end text-[11px] text-[#FF7300]')

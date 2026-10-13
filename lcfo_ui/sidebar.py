@@ -16,7 +16,7 @@ from lcfo_ui.config import (
     TEM_ENRICH_ENGINE, CORES_POR_TIPO, enriquecer_entidade_local, CORES_STATUS, LABELS_FILTRO_TIPO, CLASSE_MENU_PADRAO,
 )
 from lcfo_ui.servicos import carregar_sketch
-from lcfo_ui import lixeira, overlay
+from lcfo_ui import fusao_ui, lixeira, overlay
 from lcfo_ui.dados import DADOS
 from lcfo_dominio import tipos
 
@@ -241,6 +241,7 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                             atualizar_lista_entidades(ipt_busca_ent.value)
                                         )).classes('text-xs rounded hover:bg-[#222225]')
 
+                        fusao_ui.render_duplicatas(ctx, identificador_caso, todos_ids)     # sugestões: fusão é decisão do analista
                         lbl_contagem = ui.label('').classes('text-[10px] text-[#71717A] px-0.5 mb-1')
                         # A lista é a única área com rolagem; -mr-3 leva a barra até a borda da gaveta
                         # (antes ela ficava entre os itens e os selos de tipo, com outra rolagem por fora).

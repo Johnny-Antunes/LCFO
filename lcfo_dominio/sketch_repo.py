@@ -464,10 +464,10 @@ def listar_lixeira(id_sketch: str, limite: int = 100) -> List[Dict[str, Any]]:
                    SUM(n_nos) AS n_nos, SUM(n_vinculos) AS n_vinculos, GROUP_CONCAT(amostra, '|') AS amostra FROM (
                 SELECT lote_remocao, removido_em, removido_por, motivo_remocao, 1 AS n_nos, 0 AS n_vinculos,
                        COALESCE(NULLIF(rotulo, ''), node_id) AS amostra
-                  FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NOT NULL
+                  FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NOT NULL AND lote_remocao NOT LIKE 'desfeita_%'
                 UNION ALL
                 SELECT lote_remocao, removido_em, removido_por, motivo_remocao, 0, 1, NULL
-                  FROM sketch_vinculos WHERE id_sketch = ? AND removido_em IS NOT NULL)
+                  FROM sketch_vinculos WHERE id_sketch = ? AND removido_em IS NOT NULL AND lote_remocao NOT LIKE 'desfeita_%')
             GROUP BY lote_remocao ORDER BY quando DESC LIMIT ?""", (id_sketch, id_sketch, limite)).fetchall()
         return [dict(r) for r in rows]
     finally:
@@ -567,14 +567,37 @@ def carregar_overlay(id_sketch: str, layout: str = "organico") -> Dict[str, Dict
     com a posição salva no layout (quem não tem posição entra em órbita no iframe)."""
     conn = database.get_db_connection()
     try:
-        nos = {r["node_id"]: _no_vis(r) for r in conn.execute(
-            "SELECT * FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NULL ORDER BY criado_em, rowid", (id_sketch,))}
+        nos, anotacoes = {}, {}
+        for r in conn.execute(
+                "SELECT * FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NULL ORDER BY criado_em, rowid", (id_sketch,)):
+            # Anotação sobre nó oficial (nota, aparência, campos de fusão): o nó continua vindo do cluster.
+            (anotacoes if r["origem"] == "anotacao_oficial" else nos)[r["node_id"]] = _no_vis(r)
+        aliases = {r[0]: r[1] for r in conn.execute(
+            "SELECT node_id_antigo, node_id_destino FROM sketch_aliases WHERE id_sketch = ?", (id_sketch,))}
         for r in conn.execute("SELECT node_id, x, y FROM sketch_posicoes WHERE id_sketch = ? AND layout = ?", (id_sketch, layout)):
-            if r["node_id"] in nos:
-                nos[r["node_id"]]["x"], nos[r["node_id"]]["y"] = r["x"], r["y"]
+            alvo = r["node_id"] if r["node_id"] in nos else aliases.get(r["node_id"])   # posição de absorvida: da prioritária
+            if alvo in nos and (alvo == r["node_id"] or "x" not in nos[alvo]):
+                nos[alvo]["x"], nos[alvo]["y"] = r["x"], r["y"]
         arestas = {r["id"]: _aresta_vis(r) for r in conn.execute(
             "SELECT * FROM sketch_vinculos WHERE id_sketch = ? AND removido_em IS NULL ORDER BY criado_em, rowid", (id_sketch,))}
-        return {"nodes": nos, "edges": arestas}
+        return {"nodes": nos, "edges": arestas, "anotacoes": anotacoes}
+    finally:
+        conn.close()
+
+
+def carregar_campos(id_sketch: str, node_ids: Iterable[str]) -> Dict[str, dict]:
+    """Campos (schema do tipo) das entidades ativas pedidas — inclui anotações sobre nós oficiais."""
+    ids = list(node_ids)
+    out: Dict[str, dict] = {}
+    conn = database.get_db_connection()
+    try:
+        for i in range(0, len(ids), 500):
+            parte = ids[i:i + 500]
+            for r in conn.execute(
+                    f"""SELECT node_id, campos_json FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NULL
+                        AND node_id IN ({",".join("?" * len(parte))})""", (id_sketch, *parte)):
+                out[r[0]] = json.loads(r[1] or "{}")
+        return out
     finally:
         conn.close()
 
@@ -582,8 +605,8 @@ def carregar_overlay(id_sketch: str, layout: str = "organico") -> Dict[str, Dict
 def contar_entidades(id_sketch: str) -> int:
     conn = database.get_db_connection()
     try:
-        return conn.execute("SELECT COUNT(*) FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NULL",
-                            (id_sketch,)).fetchone()[0]
+        return conn.execute("""SELECT COUNT(*) FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NULL
+                               AND origem <> 'anotacao_oficial'""", (id_sketch,)).fetchone()[0]
     finally:
         conn.close()
 

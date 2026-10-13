@@ -664,6 +664,7 @@
             <div class="ctx-separator"></div>
             <div class="ctx-item" onclick="ctxCopiarLoteTexto()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copiar lista como texto</div>
             <div class="ctx-item" id="ctx-criar-vinculo" onclick="ctxCriarVinculoSelecao()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Criar vínculo…</div>
+            <div class="ctx-item" id="ctx-fundir" onclick="ctxFundirSelecao()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg> Fundir…</div>
             <div class="ctx-item ctx-perigo" onclick="ctxRemoverSelecao()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Remover selecionados do sketch…</div>
             <div class="ctx-item" onclick="ctxExportarLoteJson()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> Exportar seleção como JSON</div>
         </div>
@@ -1624,6 +1625,8 @@
             if (temSelecao) {
                 document.getElementById('ctx-multi-count').innerText = `${selectedNodesQueue.length} selecionado(s)`;
                 document.getElementById('ctx-criar-vinculo').style.display = selectedNodesQueue.length === 2 ? '' : 'none';
+                const tiposSel = new Set(selectedNodesQueue.map(id => (nodeIndexMap.get(id) || {}).tipo));
+                document.getElementById('ctx-fundir').style.display = (selectedNodesQueue.length >= 2 && tiposSel.size === 1) ? '' : 'none';
             }
             calcularPosicaoSeguraMenu(document.getElementById('ctx-bg-menu'), domX, domY, 'block');
         }
@@ -1874,6 +1877,10 @@
         function ctxAnotarEdge() {
             const e = rawEdges.find(x => x.id === contextMenuEdgeId); ocultarTodosMenusContexto();
             if (e) criarRascunho(e.from, e.to, e.id);
+        }
+        function ctxFundirSelecao() {
+            ocultarTodosMenusContexto();
+            if (selectedNodesQueue.length >= 2) sendValueToStreamlit({ tipo: "merge_request", ids: [...selectedNodesQueue], ts: Date.now() });
         }
         function ctxCriarVinculoSelecao() {
             ocultarTodosMenusContexto();

@@ -98,3 +98,54 @@ async def test_rascunho_invalido_some_sem_gravar(user: User, mensagens) -> None:
     await _esperar()
     assert mensagens[-1]["patch"] == {"remove": {"nodes": [], "edges": ["draft_z"]}}
     assert len(sketch_repo.listar_eventos(sk)) == antes
+
+
+# ------------------------------------------------------------------ item 6: fusão pela interface
+async def test_fundir_pela_interface_e_desfazer(user: User, mensagens) -> None:
+    from lcfo_ui import overlay
+    from nicegui import ui
+    from tests.test_fumaca import _clicar
+    await _abrir_primeira_mesa(user)
+    ctx = _ctx_da_sessao(user)
+    sk, inicio = ctx.st.sketch_ativo_id, sketch_repo.agora()
+    chave = _chave_do_grafo(user)
+    a, b = _par_oficial()
+    try:
+        x = sketch_repo.criar_entidade(sk, "placa", "ZZZ9Z98")
+        y = sketch_repo.criar_entidade(sk, "placa", "ZZZ9Z99", campos={"modelo": "GOL"})
+        sketch_repo.criar_vinculo(sk, y, a, rotulo="condutor")
+        overlay.carregar(ctx.st, sk, forcar=True)
+        ctx.sidebar_container.refresh()
+        await user.should_see("Possíveis duplicatas", retries=20)              # sugestão, não decisão
+
+        _enviar_do_iframe(user, chave, {"tipo": "merge_request", "ids": [x, y]})
+        await user.should_see("Fundir 2 entidades", retries=20)
+        await user.should_see("0 vínculo(s) redirecionado(s)")      # a prioritária (mais completa) já tem o vínculo
+        await _clicar(user, [max((bt for bt in user.find(ui.button).elements if bt.text == "Fundir"), key=lambda e: e.id)])
+        await _esperar()
+        ov = sketch_repo.carregar_overlay(sk)
+        sobrou = x if x in ov["nodes"] else y
+        perdeu = y if sobrou == x else x
+        assert perdeu not in ov["nodes"] and any(e["from"] == sobrou and e["to"] == a for e in ov["edges"].values())
+        assert perdeu in mensagens[-1]["patch"]["remove"]["nodes"]
+
+        await user.should_see("Desfazer fusão", retries=20)
+        await _clicar(user, [bt for bt in user.find(ui.button).elements if bt.text == "Desfazer fusão"])
+        await _esperar()
+        ov = sketch_repo.carregar_overlay(sk)
+        assert x in ov["nodes"] and y in ov["nodes"]
+        assert sorted((e["from"], e["to"], e["rotulo"]) for e in ov["edges"].values()) == [(y, a, "condutor")]
+
+        o1, o2 = [n for n in DADOS.cluster_info[0]["nodes"] if n.startswith("PLACA_")][:2]   # duas oficiais do mesmo tipo
+        _enviar_do_iframe(user, chave, {"tipo": "merge_request", "ids": [o1, o2]})
+        await user.should_see("Duas entidades da base oficial", retries=20)
+        await _clicar(user, [bt for bt in user.find(ui.button).elements if bt.text == "Vincular como mesma entidade"])
+        await _esperar()
+        assert any(e["rotulo"] == "MESMA_ENTIDADE" for e in sketch_repo.carregar_overlay(sk)["edges"].values())
+    finally:
+        ctx.st.nos_enriquecidos.pop(sk, None)
+        _limpar_rastro(sk, inicio)
+        import sqlite3, database
+        con = sqlite3.connect(database.DB_PATH)
+        con.execute("DELETE FROM sketch_aliases WHERE id_sketch = ?", (sk,))
+        con.commit(); con.close()
