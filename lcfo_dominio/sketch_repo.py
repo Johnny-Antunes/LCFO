@@ -1,0 +1,577 @@
+"""
+Persistência do sketch em tabelas (item 5): o que o analista cria ou altera num sketch
+vive em linhas próprias, com origem, autor, data e remoção lógica.
+
+Antes: um blob JSON (caso_sketches.nos_extras_json) regravado por inteiro a cada mudança,
+sem dizer quem criou nem quando, e a memória da sessão (st.nos_enriquecidos) como fonte
+da verdade. Agora a memória é só cache do overlay lido daqui.
+
+Regras:
+  - toda escrita abre uma transação (BEGIN IMMEDIATE, WAL, busy_timeout), grava um evento
+    em sketch_eventos NA MESMA transação e incrementa caso_sketches.versao;
+  - nada é apagado fisicamente: remover grava removido_em/por/motivo/lote e restaurar
+    devolve o lote inteiro (cadeia de custódia);
+  - dado oficial (cluster da blacklist) não entra aqui como entidade editável: só como
+    anotação por cima (origem 'anotacao_oficial', itens 3 e 9).
+
+Sem NiceGUI: testável com pytest (banco temporário via fixture banco_temporario).
+"""
+
+from __future__ import annotations
+
+import getpass
+import json
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional
+
+import database
+from lcfo_dominio import tipos
+
+ORIGENS_ENTIDADE = ("manual", "pivo", "importacao", "anotacao_oficial")
+ORIGENS_VINCULO = ("manual", "pivo", "anotacao", "fusao")
+CAMPOS_VINCULO_EDITAVEIS = ("rotulo", "direcao", "situacao", "data_ref", "confianca", "observacao")
+# Chaves do nó vis que são reconstruídas a cada leitura (não vão para extra_json).
+_CHAVES_DERIVADAS = ("id", "image")
+
+DDL = [
+    """CREATE TABLE IF NOT EXISTS sketch_entidades (
+        id_sketch TEXT NOT NULL,
+        node_id TEXT NOT NULL,                  -- PREFIXO_valorCanônico
+        tipo TEXT NOT NULL, valor TEXT NOT NULL, rotulo TEXT,
+        campos_json TEXT NOT NULL DEFAULT '{}', -- campos do schema do tipo (item 1)
+        origem TEXT NOT NULL,                   -- manual | pivo | importacao | anotacao_oficial
+        id_execucao TEXT,                       -- item 7
+        nota TEXT, aparencia_json TEXT,         -- item 9
+        fundida_em TEXT,                        -- item 6
+        extra_json TEXT NOT NULL DEFAULT '{}',  -- exibição herdada (grau, órbita, título do vis)
+        criado_em TEXT NOT NULL, criado_por TEXT,
+        removido_em TEXT, removido_por TEXT, motivo_remocao TEXT, lote_remocao TEXT,
+        PRIMARY KEY (id_sketch, node_id))""",
+    """CREATE TABLE IF NOT EXISTS sketch_vinculos (
+        id TEXT PRIMARY KEY, id_sketch TEXT NOT NULL,
+        de_id TEXT NOT NULL, para_id TEXT NOT NULL,
+        rotulo TEXT, direcao TEXT DEFAULT 'de_para',    -- de_para | para_de | nenhuma
+        situacao TEXT DEFAULT 'confirmado',             -- confirmado | hipotese
+        data_ref TEXT, confianca INTEGER, observacao TEXT,
+        n_ocorrencias INTEGER DEFAULT 1,
+        origem TEXT NOT NULL,                           -- manual | pivo | anotacao | fusao
+        ref_oficial TEXT, id_execucao TEXT, lote_fusao TEXT,
+        extra_json TEXT NOT NULL DEFAULT '{}',          -- estilo vis herdado (cor, largura, título)
+        criado_em TEXT NOT NULL, criado_por TEXT,
+        removido_em TEXT, removido_por TEXT, motivo_remocao TEXT, lote_remocao TEXT)""",
+    """CREATE TABLE IF NOT EXISTS sketch_posicoes (
+        id_sketch TEXT, node_id TEXT, layout TEXT,      -- organico | arvore | leque
+        x REAL NOT NULL, y REAL NOT NULL, fixado INTEGER DEFAULT 0,
+        atualizado_em TEXT, PRIMARY KEY (id_sketch, node_id, layout))""",
+    """CREATE TABLE IF NOT EXISTS sketch_eventos (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, id_sketch TEXT NOT NULL,
+        quando TEXT NOT NULL, quem TEXT, acao TEXT NOT NULL,
+        alvo_tipo TEXT, alvo_id TEXT, detalhe_json TEXT)""",
+    """CREATE TABLE IF NOT EXISTS sketch_aliases (
+        id_sketch TEXT, node_id_antigo TEXT, node_id_destino TEXT,
+        PRIMARY KEY (id_sketch, node_id_antigo))""",
+    "CREATE INDEX IF NOT EXISTS idx_skent_ativas ON sketch_entidades(id_sketch, removido_em)",
+    "CREATE INDEX IF NOT EXISTS idx_skvin_ativos ON sketch_vinculos(id_sketch, removido_em)",
+    "CREATE INDEX IF NOT EXISTS idx_skvin_pontas ON sketch_vinculos(id_sketch, de_id, para_id)",
+    "CREATE INDEX IF NOT EXISTS idx_skent_lote ON sketch_entidades(id_sketch, lote_remocao)",
+    "CREATE INDEX IF NOT EXISTS idx_skvin_lote ON sketch_vinculos(id_sketch, lote_remocao)",
+    "CREATE INDEX IF NOT EXISTS idx_skevt_quando ON sketch_eventos(id_sketch, quando)",
+]
+
+
+def garantir_schema(cursor: sqlite3.Cursor) -> None:
+    """Chamado por database.garantir_schema_db (mesma conexão, mesmo commit)."""
+    for ddl in DDL:
+        cursor.execute(ddl)
+    colunas = {r[1] for r in cursor.execute("PRAGMA table_info(caso_sketches)").fetchall()}
+    if colunas and "versao" not in colunas:
+        cursor.execute("ALTER TABLE caso_sketches ADD COLUMN versao INTEGER DEFAULT 0")
+    if colunas and "extras_migrado" not in colunas:
+        cursor.execute("ALTER TABLE caso_sketches ADD COLUMN extras_migrado INTEGER DEFAULT 0")
+
+
+# ------------------------------------------------------------------ infraestrutura
+def agora() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def usuario_atual() -> str:
+    try:
+        return getpass.getuser()
+    except Exception:
+        return ""
+
+
+@contextmanager
+def transacao():
+    """BEGIN IMMEDIATE: a escrita reserva o banco já no início (sem 'database is locked' no meio)."""
+    conn = database.get_db_connection()
+    conn.isolation_level = None
+    conn.execute("PRAGMA busy_timeout = 10000")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    finally:
+        conn.close()
+
+
+def registrar_evento(conn, id_sketch: str, acao: str, alvo_tipo: str = "", alvo_id: str = "",
+                     detalhe: Optional[dict] = None, quem: Optional[str] = None) -> None:
+    conn.execute(
+        "INSERT INTO sketch_eventos (id_sketch, quando, quem, acao, alvo_tipo, alvo_id, detalhe_json) VALUES (?,?,?,?,?,?,?)",
+        (id_sketch, agora(), quem if quem is not None else usuario_atual(), acao, alvo_tipo, alvo_id,
+         json.dumps(detalhe or {}, ensure_ascii=False)))
+    conn.execute("UPDATE caso_sketches SET versao = COALESCE(versao, 0) + 1 WHERE id_sketch = ?", (id_sketch,))
+
+
+def versao(id_sketch: str) -> int:
+    conn = database.get_db_connection()
+    try:
+        r = conn.execute("SELECT versao FROM caso_sketches WHERE id_sketch = ?", (id_sketch,)).fetchone()
+        return int(r[0] or 0) if r else 0
+    finally:
+        conn.close()
+
+
+def _lista_curta(ids: List[str], n: int = 200) -> List[str]:
+    return list(ids)[:n]
+
+
+# ------------------------------------------------------------------ entidades e vínculos
+def _linha_de_no_vis(no: Dict[str, Any]) -> Dict[str, Any]:
+    """Nó vis (do enrich ou do JSON antigo) -> colunas de sketch_entidades."""
+    node_id = str(no["id"])
+    t = tipos.obter(no.get("tipo")) or tipos.tipo_do_id(node_id)
+    chave = t.chave if t else str(no.get("tipo") or "empresa")
+    campos = {}
+    if no.get("nome_titular"):
+        campos["nome_titular"] = no["nome_titular"]
+    extra = {k: v for k, v in no.items() if k not in _CHAVES_DERIVADAS}
+    return {"node_id": node_id, "tipo": chave, "valor": tipos.valor_do_id(node_id),
+            "rotulo": no.get("label") or "", "campos_json": json.dumps(campos, ensure_ascii=False),
+            "extra_json": json.dumps(extra, ensure_ascii=False)}
+
+
+def _linha_de_aresta_vis(e: Dict[str, Any]) -> Dict[str, Any]:
+    extra = {k: v for k, v in e.items() if k not in ("id", "from", "to")}
+    n = e.get("ocorrencias") or e.get("n_ocorrencias") or 1
+    return {"id": str(e.get("id") or f"vin_{uuid.uuid4().hex[:12]}"), "de_id": str(e["from"]), "para_id": str(e["to"]),
+            "rotulo": e.get("label") or "", "n_ocorrencias": int(n) if str(n).isdigit() else 1,
+            "extra_json": json.dumps(extra, ensure_ascii=False)}
+
+
+def adicionar(id_sketch: str, nos: Iterable[Dict[str, Any]] = (), arestas: Iterable[Dict[str, Any]] = (), *,
+              origem: str = "pivo", origem_por_no: Optional[Dict[str, str]] = None, id_execucao: Optional[str] = None,
+              quem: Optional[str] = None, acao: str = "adicionar", _conn=None) -> Dict[str, List[str]]:
+    """
+    Grava nós e vínculos vindos do Enrich/Add/pivô. Quem já está ativo no sketch não
+    duplica (a identidade é o node_id); quem estava na lixeira volta (reativado).
+    """
+    origem_por_no = origem_por_no or {}
+    res = {"nos_novos": [], "vinculos_novos": [], "reativados": [], "existentes": []}
+    quem = quem if quem is not None else usuario_atual()
+
+    def _executar(conn):
+        ts = agora()
+        for no in nos:
+            ln = _linha_de_no_vis(no)
+            atual = conn.execute("SELECT removido_em FROM sketch_entidades WHERE id_sketch = ? AND node_id = ?",
+                                 (id_sketch, ln["node_id"])).fetchone()
+            if atual is None:
+                conn.execute(
+                    """INSERT INTO sketch_entidades (id_sketch, node_id, tipo, valor, rotulo, campos_json, origem,
+                       id_execucao, extra_json, criado_em, criado_por) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    (id_sketch, ln["node_id"], ln["tipo"], ln["valor"], ln["rotulo"], ln["campos_json"],
+                     origem_por_no.get(ln["node_id"], origem), id_execucao, ln["extra_json"], ts, quem))
+                res["nos_novos"].append(ln["node_id"])
+            elif atual[0]:
+                conn.execute("""UPDATE sketch_entidades SET removido_em = NULL, removido_por = NULL, motivo_remocao = NULL,
+                                lote_remocao = NULL WHERE id_sketch = ? AND node_id = ?""", (id_sketch, ln["node_id"]))
+                res["reativados"].append(ln["node_id"])
+            else:
+                res["existentes"].append(ln["node_id"])
+        for e in arestas:
+            la = _linha_de_aresta_vis(e)
+            atual = conn.execute("SELECT removido_em FROM sketch_vinculos WHERE id = ?", (la["id"],)).fetchone()
+            if atual is None:
+                conn.execute(
+                    """INSERT INTO sketch_vinculos (id, id_sketch, de_id, para_id, rotulo, n_ocorrencias, origem,
+                       id_execucao, extra_json, criado_em, criado_por) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                    (la["id"], id_sketch, la["de_id"], la["para_id"], la["rotulo"], la["n_ocorrencias"],
+                     origem if origem in ORIGENS_VINCULO and origem != "manual" else "pivo", id_execucao, la["extra_json"], ts, quem))
+                res["vinculos_novos"].append(la["id"])
+            elif atual[0]:
+                conn.execute("""UPDATE sketch_vinculos SET removido_em = NULL, removido_por = NULL, motivo_remocao = NULL,
+                                lote_remocao = NULL WHERE id = ?""", (la["id"],))
+                res["reativados"].append(la["id"])
+        if res["nos_novos"] or res["vinculos_novos"] or res["reativados"]:
+            registrar_evento(conn, id_sketch, acao, "lote", id_execucao or "", {
+                "nos": _lista_curta(res["nos_novos"]), "vinculos": len(res["vinculos_novos"]),
+                "reativados": _lista_curta(res["reativados"]), "origem": origem}, quem)
+
+    if _conn is not None:
+        _executar(_conn)
+    else:
+        with transacao() as conn:
+            _executar(conn)
+    return res
+
+
+def criar_entidade(id_sketch: str, tipo: str, valor: str, *, campos: Optional[dict] = None, rotulo: str = "",
+                   origem: str = "manual", id_execucao: Optional[str] = None, quem: Optional[str] = None) -> str:
+    """Entidade criada pelo analista (quick-add, formulário). Devolve o node_id canônico."""
+    t = tipos.obter(tipo)
+    if not t:
+        raise ValueError(f"tipo desconhecido: {tipo}")
+    canon = t.normalizar(valor)
+    if not canon or not t.validar(canon):
+        raise ValueError(f"valor inválido para {t.rotulo}: {valor!r}")
+    if origem not in ORIGENS_ENTIDADE:
+        raise ValueError(f"origem inválida: {origem}")
+    node_id = t.node_id(canon)
+    quem = quem if quem is not None else usuario_atual()
+    with transacao() as conn:
+        atual = conn.execute("SELECT removido_em FROM sketch_entidades WHERE id_sketch = ? AND node_id = ?",
+                             (id_sketch, node_id)).fetchone()
+        if atual is not None and not atual[0]:
+            return node_id                       # já está no sketch: não duplica
+        if atual is not None:                    # estava na lixeira: volta
+            conn.execute("""UPDATE sketch_entidades SET removido_em = NULL, removido_por = NULL, motivo_remocao = NULL,
+                            lote_remocao = NULL WHERE id_sketch = ? AND node_id = ?""", (id_sketch, node_id))
+            registrar_evento(conn, id_sketch, "reativar", "entidade", node_id, {}, quem)
+            return node_id
+        conn.execute(
+            """INSERT INTO sketch_entidades (id_sketch, node_id, tipo, valor, rotulo, campos_json, origem, id_execucao,
+               criado_em, criado_por) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (id_sketch, node_id, t.chave, canon, rotulo or "", json.dumps(campos or {}, ensure_ascii=False),
+             origem, id_execucao, agora(), quem))
+        registrar_evento(conn, id_sketch, "criar_entidade", "entidade", node_id,
+                         {"tipo": t.chave, "origem": origem, "campos": sorted(campos or {})}, quem)
+    return node_id
+
+
+def criar_vinculo(id_sketch: str, de_id: str, para_id: str, *, rotulo: str = "", direcao: str = "de_para",
+                  situacao: str = "confirmado", data_ref: Optional[str] = None, confianca: Optional[int] = None,
+                  observacao: str = "", origem: str = "manual", ref_oficial: Optional[str] = None,
+                  id_execucao: Optional[str] = None, lote_fusao: Optional[str] = None, quem: Optional[str] = None,
+                  id_vinculo: Optional[str] = None) -> str:
+    if origem not in ORIGENS_VINCULO:
+        raise ValueError(f"origem inválida: {origem}")
+    if direcao not in ("de_para", "para_de", "nenhuma") or situacao not in ("confirmado", "hipotese"):
+        raise ValueError("direção ou situação inválida")
+    vid = id_vinculo or f"vm_{uuid.uuid4().hex[:12]}"
+    quem = quem if quem is not None else usuario_atual()
+    with transacao() as conn:
+        conn.execute(
+            """INSERT INTO sketch_vinculos (id, id_sketch, de_id, para_id, rotulo, direcao, situacao, data_ref, confianca,
+               observacao, origem, ref_oficial, id_execucao, lote_fusao, criado_em, criado_por)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (vid, id_sketch, de_id, para_id, rotulo, direcao, situacao, data_ref, confianca, observacao, origem,
+             ref_oficial, id_execucao, lote_fusao, agora(), quem))
+        registrar_evento(conn, id_sketch, "criar_vinculo", "vinculo", vid,
+                         {"de": de_id, "para": para_id, "rotulo": rotulo, "situacao": situacao, "origem": origem}, quem)
+    return vid
+
+
+def atualizar_entidade(id_sketch: str, node_id: str, *, campos: Optional[dict] = None, rotulo: Optional[str] = None,
+                       nota: Optional[str] = None, aparencia: Optional[dict] = None, quem: Optional[str] = None) -> None:
+    sets, vals, detalhe = [], [], {}
+    with transacao() as conn:
+        r = conn.execute("SELECT campos_json FROM sketch_entidades WHERE id_sketch = ? AND node_id = ? AND removido_em IS NULL",
+                         (id_sketch, node_id)).fetchone()
+        if r is None:
+            raise KeyError(f"{node_id} não está ativo no sketch {id_sketch}")
+        if campos is not None:
+            t = tipos.tipo_do_id(node_id)
+            primarios = {c.nome for c in (t.campos if t else ()) if c.primario}
+            if primarios & set(campos):
+                raise ValueError("o campo primário é a identidade: para mudá-lo, funda ou recrie a entidade")
+            novos = {**json.loads(r[0] or "{}"), **campos}
+            sets.append("campos_json = ?"); vals.append(json.dumps(novos, ensure_ascii=False)); detalhe["campos"] = sorted(campos)
+        if rotulo is not None:
+            sets.append("rotulo = ?"); vals.append(rotulo); detalhe["rotulo"] = rotulo
+        if nota is not None:
+            sets.append("nota = ?"); vals.append(nota); detalhe["nota"] = True
+        if aparencia is not None:
+            sets.append("aparencia_json = ?"); vals.append(json.dumps(aparencia, ensure_ascii=False)); detalhe["aparencia"] = aparencia
+        if not sets:
+            return
+        conn.execute(f"UPDATE sketch_entidades SET {', '.join(sets)} WHERE id_sketch = ? AND node_id = ?", (*vals, id_sketch, node_id))
+        registrar_evento(conn, id_sketch, "atualizar_entidade", "entidade", node_id, detalhe, quem)
+
+
+def atualizar_vinculo(id_sketch: str, id_vinculo: str, quem: Optional[str] = None, **campos) -> None:
+    invalidos = set(campos) - set(CAMPOS_VINCULO_EDITAVEIS)
+    if invalidos:
+        raise ValueError(f"campos não editáveis: {sorted(invalidos)}")
+    if not campos:
+        return
+    with transacao() as conn:
+        n = conn.execute(f"UPDATE sketch_vinculos SET {', '.join(f'{k} = ?' for k in campos)} WHERE id = ? AND id_sketch = ? AND removido_em IS NULL",
+                         (*campos.values(), id_vinculo, id_sketch)).rowcount
+        if not n:
+            raise KeyError(f"vínculo {id_vinculo} não está ativo no sketch {id_sketch}")
+        registrar_evento(conn, id_sketch, "atualizar_vinculo", "vinculo", id_vinculo, campos, quem)
+
+
+# ------------------------------------------------------------------ remoção lógica e lixeira (item 4)
+def remover(id_sketch: str, node_ids: Iterable[str] = (), vinculo_ids: Iterable[str] = (), *, motivo: str = "",
+            quem: Optional[str] = None, origens: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+    """
+    Remove do sketch (sem apagar linhas). Os vínculos ativos ligados aos nós saem no mesmo
+    lote. `origens` (com node_ids vazio) remove todas as entidades ativas dessas origens —
+    é o "Limpar Enrich", agora reversível pela lixeira.
+    """
+    lote = uuid.uuid4().hex
+    quem = quem if quem is not None else usuario_atual()
+    node_ids, vinculo_ids = list(node_ids), list(vinculo_ids)
+    with transacao() as conn:
+        if origens is not None and not node_ids:
+            marc = ",".join("?" * len(list(origens)))
+            node_ids = [r[0] for r in conn.execute(
+                f"SELECT node_id FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NULL AND origem IN ({marc})",
+                (id_sketch, *origens))]
+        ts = agora()
+        nos = 0
+        for i in range(0, len(node_ids), 500):
+            parte = node_ids[i:i + 500]
+            marc = ",".join("?" * len(parte))
+            nos += conn.execute(
+                f"""UPDATE sketch_entidades SET removido_em = ?, removido_por = ?, motivo_remocao = ?, lote_remocao = ?
+                    WHERE id_sketch = ? AND removido_em IS NULL AND node_id IN ({marc})""",
+                (ts, quem, motivo, lote, id_sketch, *parte)).rowcount
+            vinculo_ids += [r[0] for r in conn.execute(
+                f"""SELECT id FROM sketch_vinculos WHERE id_sketch = ? AND removido_em IS NULL
+                    AND (de_id IN ({marc}) OR para_id IN ({marc}))""", (id_sketch, *parte, *parte))]
+        vinculo_ids = list(dict.fromkeys(vinculo_ids))
+        vins = 0
+        for i in range(0, len(vinculo_ids), 500):
+            parte = vinculo_ids[i:i + 500]
+            marc = ",".join("?" * len(parte))
+            vins += conn.execute(
+                f"""UPDATE sketch_vinculos SET removido_em = ?, removido_por = ?, motivo_remocao = ?, lote_remocao = ?
+                    WHERE id_sketch = ? AND removido_em IS NULL AND id IN ({marc})""",
+                (ts, quem, motivo, lote, id_sketch, *parte)).rowcount
+        if nos or vins:
+            registrar_evento(conn, id_sketch, "remover", "lote", lote,
+                             {"nos": _lista_curta(node_ids), "n_nos": nos, "n_vinculos": vins, "motivo": motivo}, quem)
+    return {"lote": lote if (nos or vins) else None, "nos": nos, "vinculos": vins}
+
+
+def restaurar(id_sketch: str, lote: str, quem: Optional[str] = None) -> Dict[str, int]:
+    """Devolve o lote inteiro (nós, vínculos; as posições nunca saíram de sketch_posicoes)."""
+    with transacao() as conn:
+        limpar = "removido_em = NULL, removido_por = NULL, motivo_remocao = NULL, lote_remocao = NULL"
+        nos = conn.execute(f"UPDATE sketch_entidades SET {limpar} WHERE id_sketch = ? AND lote_remocao = ?", (id_sketch, lote)).rowcount
+        vins = conn.execute(f"UPDATE sketch_vinculos SET {limpar} WHERE id_sketch = ? AND lote_remocao = ?", (id_sketch, lote)).rowcount
+        if nos or vins:
+            registrar_evento(conn, id_sketch, "restaurar", "lote", lote, {"n_nos": nos, "n_vinculos": vins}, quem)
+    return {"nos": nos, "vinculos": vins}
+
+
+def listar_lixeira(id_sketch: str, limite: int = 100) -> List[Dict[str, Any]]:
+    """Lotes removidos, do mais recente ao mais antigo, com contagens, quem, quando e motivo."""
+    conn = database.get_db_connection()
+    try:
+        rows = conn.execute("""
+            SELECT lote_remocao AS lote, MAX(removido_em) AS quando, MAX(removido_por) AS quem, MAX(motivo_remocao) AS motivo,
+                   SUM(n_nos) AS n_nos, SUM(n_vinculos) AS n_vinculos, GROUP_CONCAT(amostra, '|') AS amostra FROM (
+                SELECT lote_remocao, removido_em, removido_por, motivo_remocao, 1 AS n_nos, 0 AS n_vinculos,
+                       COALESCE(NULLIF(rotulo, ''), node_id) AS amostra
+                  FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NOT NULL
+                UNION ALL
+                SELECT lote_remocao, removido_em, removido_por, motivo_remocao, 0, 1, NULL
+                  FROM sketch_vinculos WHERE id_sketch = ? AND removido_em IS NOT NULL)
+            GROUP BY lote_remocao ORDER BY quando DESC LIMIT ?""", (id_sketch, id_sketch, limite)).fetchall()
+        return [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+
+# ------------------------------------------------------------------ posições (item 8)
+def salvar_posicoes(id_sketch: str, layout: str, posicoes: Dict[str, Dict[str, float]], quem: Optional[str] = None) -> int:
+    if not posicoes:
+        return 0
+    ts = agora()
+    with transacao() as conn:
+        conn.executemany(
+            """INSERT INTO sketch_posicoes (id_sketch, node_id, layout, x, y, fixado, atualizado_em) VALUES (?,?,?,?,?,?,?)
+               ON CONFLICT(id_sketch, node_id, layout) DO UPDATE SET x = excluded.x, y = excluded.y,
+               fixado = COALESCE(excluded.fixado, sketch_posicoes.fixado), atualizado_em = excluded.atualizado_em""",
+            [(id_sketch, nid, layout, float(p["x"]), float(p["y"]), int(bool(p.get("fixado", 0))), ts) for nid, p in posicoes.items()])
+        registrar_evento(conn, id_sketch, "posicoes", "layout", layout, {"n": len(posicoes)}, quem)
+    return len(posicoes)
+
+
+def carregar_posicoes(id_sketch: str, layout: str) -> Dict[str, Dict[str, float]]:
+    conn = database.get_db_connection()
+    try:
+        rows = conn.execute("SELECT node_id, x, y, fixado FROM sketch_posicoes WHERE id_sketch = ? AND layout = ?",
+                            (id_sketch, layout)).fetchall()
+        return {r["node_id"]: {"x": r["x"], "y": r["y"], "fixado": bool(r["fixado"])} for r in rows}
+    finally:
+        conn.close()
+
+
+# ------------------------------------------------------------------ leitura (overlay do payload)
+def _no_vis(r: sqlite3.Row) -> Dict[str, Any]:
+    extra = json.loads(r["extra_json"] or "{}")
+    campos = json.loads(r["campos_json"] or "{}")
+    t = tipos.obter(r["tipo"])
+    no = dict(extra)
+    if not no:                                   # criado pelo analista: monta pelo registro de tipos
+        nome = campos.get("nome_titular", "")
+        valor_fmt = t.formatar(r["valor"]) if t else r["valor"]
+        cor = t.cor if t else ("#4A4A4A", "#767676")
+        no = {"label": t.rotular({"valor": r["valor"], "nome_titular": nome}) if t else r["valor"],
+              "title": f"{(t.rotulo if t else r['tipo'])}: {valor_fmt}" + (f"\n{nome}" if nome else ""),
+              "shape": t.forma if t else "image", "size": 20, "degree": 1, "betweenness": 0.0, "community": 0,
+              "valor": valor_fmt, "nome_titular": nome, "flag": None,
+              "color": {"background": cor[0], "border": cor[1]}, "font": dict(tipos.FONTE_NO)}
+    no["id"] = r["node_id"]
+    no["tipo"] = r["tipo"]
+    no["image"] = t.icone_svg() if t else tipos.REGISTRO["empresa"].icone_svg()
+    if r["rotulo"]:
+        no["label"] = r["rotulo"]
+    no["origem"] = r["origem"]
+    if r["id_execucao"]:
+        no["id_execucao"] = r["id_execucao"]
+    if r["aparencia_json"]:
+        no["aparencia"] = json.loads(r["aparencia_json"])
+    if r["nota"]:
+        no["tem_nota"] = True
+    return no
+
+
+def _aresta_vis(r: sqlite3.Row) -> Dict[str, Any]:
+    e = json.loads(r["extra_json"] or "{}")
+    if not e:                                    # vínculo manual: estilo pela situação e direção
+        hip = r["situacao"] == "hipotese"
+        e = {"title": (r["rotulo"] or "vínculo") + (" (hipótese)" if hip else "") + (f"\n{r['observacao']}" if r["observacao"] else ""),
+             "label": r["rotulo"] or "", "width": 1.6, "dashes": hip,
+             "color": {"color": "#A1A1AA", "highlight": "#FF7300", "opacity": 0.9},
+             "arrows": {"to": {"enabled": r["direcao"] == "de_para", "scaleFactor": 0.5},
+                        "from": {"enabled": r["direcao"] == "para_de", "scaleFactor": 0.5}}}
+    elif r["rotulo"]:
+        e["label"] = r["rotulo"]
+    e.update({"id": r["id"], "from": r["de_id"], "to": r["para_id"], "origem": r["origem"], "situacao": r["situacao"]})
+    if r["data_ref"]:
+        e["data_ref"] = r["data_ref"]
+    return e
+
+
+def carregar_overlay(id_sketch: str) -> Dict[str, Dict[str, Dict[str, Any]]]:
+    """Nós e vínculos ATIVOS do sketch, no formato do vis (o mesmo do antigo nos_extras_json)."""
+    conn = database.get_db_connection()
+    try:
+        nos = {r["node_id"]: _no_vis(r) for r in conn.execute(
+            "SELECT * FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NULL ORDER BY criado_em, rowid", (id_sketch,))}
+        arestas = {r["id"]: _aresta_vis(r) for r in conn.execute(
+            "SELECT * FROM sketch_vinculos WHERE id_sketch = ? AND removido_em IS NULL ORDER BY criado_em, rowid", (id_sketch,))}
+        return {"nodes": nos, "edges": arestas}
+    finally:
+        conn.close()
+
+
+def contar_entidades(id_sketch: str) -> int:
+    conn = database.get_db_connection()
+    try:
+        return conn.execute("SELECT COUNT(*) FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NULL",
+                            (id_sketch,)).fetchone()[0]
+    finally:
+        conn.close()
+
+
+def listar_eventos(id_sketch: str, limite: int = 200) -> List[Dict[str, Any]]:
+    conn = database.get_db_connection()
+    try:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM sketch_eventos WHERE id_sketch = ? ORDER BY id DESC LIMIT ?", (id_sketch, limite))]
+    finally:
+        conn.close()
+
+
+# ------------------------------------------------------------------ migração do blob JSON
+def _fazer_backup(motivo: str) -> Path:
+    pasta = Path(database.DB_PATH).parent / "backups"
+    pasta.mkdir(exist_ok=True)
+    destino = pasta / f"banco_fraudes_antes_{motivo}_{datetime.now():%Y%m%d_%H%M%S}.db"
+    origem = database.get_db_connection()
+    try:
+        bkp = sqlite3.connect(destino)
+        try:
+            origem.backup(bkp)
+        finally:
+            bkp.close()
+    finally:
+        origem.close()
+    if not destino.exists() or destino.stat().st_size == 0:
+        raise RuntimeError(f"backup não foi gravado em {destino}")
+    return destino
+
+
+def migrar_nos_extras(fazer_backup: bool = True) -> Dict[str, Any]:
+    """
+    Copia caso_sketches.nos_extras_json para as tabelas (idempotente: cada sketch é marcado
+    extras_migrado = 1). Itens vindos do Enrich -> origem 'pivo', ids e arestas preservados.
+    Formatos inesperados vão para o relatório, nunca descartados em silêncio. Backup antes;
+    sem backup, não migra. A coluna JSON fica intacta (só leitura) por duas versões.
+    """
+    rel: Dict[str, Any] = {"sketches": 0, "nos": 0, "vinculos": 0, "ignorados": [], "backup": None}
+    conn = database.get_db_connection()
+    try:
+        pend = conn.execute("""SELECT id_sketch, nos_extras_json FROM caso_sketches
+                               WHERE COALESCE(extras_migrado, 0) = 0""").fetchall()
+    finally:
+        conn.close()
+    if not pend:
+        return rel
+    lidos = []
+    for r in pend:
+        bruto = r["nos_extras_json"] or ""
+        try:
+            d = json.loads(bruto) if bruto.strip() else {}
+        except Exception as e:
+            rel["ignorados"].append({"id_sketch": r["id_sketch"], "motivo": f"JSON inválido: {e}"})
+            lidos.append((r["id_sketch"], [], []))
+            continue
+        if not isinstance(d, dict):
+            rel["ignorados"].append({"id_sketch": r["id_sketch"], "motivo": f"raiz {type(d).__name__}, esperado objeto"})
+            lidos.append((r["id_sketch"], [], []))
+            continue
+        nos, arestas = [], []
+        for k, v in (d.get("nodes") or {}).items() if isinstance(d.get("nodes"), dict) else []:
+            if isinstance(v, dict) and (v.get("id") or k):
+                nos.append({**v, "id": v.get("id") or k})
+            else:
+                rel["ignorados"].append({"id_sketch": r["id_sketch"], "item": str(k), "motivo": "nó sem formato de objeto"})
+        for k, v in (d.get("edges") or {}).items() if isinstance(d.get("edges"), dict) else []:
+            if isinstance(v, dict) and v.get("from") and v.get("to"):
+                arestas.append({**v, "id": v.get("id") or k})
+            else:
+                rel["ignorados"].append({"id_sketch": r["id_sketch"], "item": str(k), "motivo": "aresta sem from/to"})
+        for chave in ("nodes", "edges"):
+            if chave in d and not isinstance(d[chave], dict):
+                rel["ignorados"].append({"id_sketch": r["id_sketch"], "motivo": f"'{chave}' não é objeto"})
+        lidos.append((r["id_sketch"], nos, arestas))
+
+    if fazer_backup and any(nos or arestas for _, nos, arestas in lidos):
+        rel["backup"] = str(_fazer_backup("migracao_sketch"))      # se falhar, levanta e não migra nada
+
+    with transacao() as conn:
+        for id_sketch, nos, arestas in lidos:
+            if nos or arestas:
+                r = adicionar(id_sketch, nos, arestas, origem="pivo", quem="migracao", acao="migrar_json", _conn=conn)
+                rel["nos"] += len(r["nos_novos"])
+                rel["vinculos"] += len(r["vinculos_novos"])
+                rel["sketches"] += 1
+            conn.execute("UPDATE caso_sketches SET extras_migrado = 1 WHERE id_sketch = ?", (id_sketch,))
+    return rel

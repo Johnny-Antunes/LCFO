@@ -10,7 +10,8 @@ from typing import Any, Dict
 from nicegui import ui
 
 from lcfo_ui.config import TEM_ENRICH_ENGINE, enriquecer_entidade_local
-from lcfo_ui.servicos import resetar_layout_caso, salvar_posicoes_layout_caso, salvar_nos_extras_sketch
+from lcfo_ui.servicos import resetar_layout_caso, salvar_posicoes_layout_caso
+from lcfo_ui import overlay
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -46,18 +47,10 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
             ui.notify("Nenhum vínculo adicional localizado no acervo local.")
             return
 
-        balde = st.nos_enriquecidos.setdefault(contexto["identificador_caso"], {"nodes": {}, "edges": {}})
-        novos_efetivos = 0
-        for n in resultado.get("novos_nos", []):
-            if n["id"] not in balde["nodes"]:
-                balde["nodes"][n["id"]] = n
-                novos_efetivos += 1
-        for e_novo in resultado.get("novas_arestas", []):
-            balde["edges"][e_novo["id"]] = e_novo
+        # Grava no sketch (tabelas, com origem e evento); na descoberta, só na memória.
+        novos_efetivos = overlay.adicionar_resultado_enrich(st, contexto["identificador_caso"], resultado)
 
         if novos_efetivos > 0:
-            if contexto["identificador_caso"] != "DESCOBERTA":
-                salvar_nos_extras_sketch(contexto["identificador_caso"], balde["nodes"], balde["edges"])
             ui.notify(f"Enrich: {novos_efetivos} nova(s) entidade(s) incorporada(s).")
             layout_atual = st.layout_por_caso.get(contexto["identificador_caso"], "organico")
             novo_payload = contexto["montar_payload"](layout_atual)

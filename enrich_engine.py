@@ -19,8 +19,7 @@ LIMPEZA_POR_TIPO = {k: t.normalizar for k, t in tipos.REGISTRO.items() if t.vizi
 PREFIXO_POR_TIPO = {k: t.prefixo for k, t in tipos.REGISTRO.items()}
 COLUNA_POR_TIPO = {t.chave: t.coluna_banco for t in tipos.tipos_enriqueciveis()}
 CORES_POR_TIPO = {k: t.cores for k, t in tipos.REGISTRO.items()}
-FONTE_NO = {"color": "#EDEDED", "size": 11, "face": "Segoe UI, -apple-system, sans-serif",
-            "background": "rgba(20, 20, 22, 0.94)", "strokeWidth": 0}
+FONTE_NO = tipos.FONTE_NO
 
 
 def _normalizar_tipo(tipo_bruto: str) -> str:

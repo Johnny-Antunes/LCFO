@@ -18,6 +18,8 @@ from lcfo_ui.servicos import (
     consultar_detalhes_caso, carregar_dados_caso, promover_descoberta_para_caso, vincular_caso_e_entidades, anexar_descoberta_a_caso_existente, criar_sketch, listar_sketches_do_caso, carregar_sketch, calcular_score_caso_em_cache,
 )
 from lcfo_ui.dados import DADOS
+from lcfo_ui import overlay
+from lcfo_dominio import tipos
 from lcfo_ui.grafo import montar_payload_grafo
 
 from typing import TYPE_CHECKING
@@ -54,9 +56,11 @@ def _preparar_dados(st) -> "Dict | str":
             tels += [n.replace("TEL_", "") for n in cluster_obj["nodes"] if n.startswith("TEL_")]
             placas += [n.replace("PLACA_", "") for n in cluster_obj["nodes"] if n.startswith("PLACA_")]
 
-        balde_atual = st.nos_enriquecidos.get(identificador_caso, {"nodes": {}, "edges": {}})
-        for ninfo in balde_atual["nodes"].values():
-            tipo_n, val_n = ninfo.get("tipo"), ninfo.get("valor", "")
+        balde_atual = overlay.carregar(st, identificador_caso)
+        for nid_n, ninfo in balde_atual["nodes"].items():
+            # Valor canônico do id ("CPF_12345678901"): o "valor" do nó é formatado ("123.456.789-01")
+            # e não casava com a base — as ocorrências das entidades do Enrich/Add não entravam na tabela.
+            tipo_n, val_n = ninfo.get("tipo"), tipos.valor_do_id(nid_n)
             if tipo_n == "cpf" and val_n: cpfs.append(val_n)
             elif tipo_n == "telefone" and val_n: tels.append(val_n)
             elif tipo_n == "placa" and val_n: placas.append(val_n)

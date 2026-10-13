@@ -14,8 +14,21 @@ Variáveis de ambiente úteis:
 
 from nicegui import ui
 
+from lcfo_dominio import sketch_repo
 from lcfo_ui.tema import instalar_tema
 from lcfo_ui import pagina  # noqa: F401  (registra a rota '/')
+
+# Sketches: o blob nos_extras_json vira linhas nas tabelas do sketch (uma vez por sketch,
+# com backup em backups/ antes; sem backup, não migra). A coluna antiga fica só para leitura.
+try:
+    _rel = sketch_repo.migrar_nos_extras()
+    if _rel["sketches"] or _rel["ignorados"]:
+        print(f"[MIGRAÇÃO] sketches: {_rel['sketches']} · nós: {_rel['nos']} · vínculos: {_rel['vinculos']}"
+              f" · backup: {_rel['backup']} · itens ignorados: {len(_rel['ignorados'])}")
+        for _i in _rel["ignorados"][:50]:
+            print("   ignorado:", _i)
+except Exception as _e:  # o app sobe mesmo assim; o JSON antigo continua intacto
+    print(f"[MIGRAÇÃO] não executada: {_e}")
 
 instalar_tema()
 

@@ -7,9 +7,10 @@ from __future__ import annotations
 
 from nicegui import ui
 
+from lcfo_ui import overlay
 from lcfo_ui.config import CORES_STATUS, CORES_RISCO, CLASSE_MENU_PADRAO
 from lcfo_ui.servicos import (
-    atualizar_metadados_caso, carregar_dados_caso, criar_sketch, listar_sketches_do_caso, carregar_nos_extras_sketch, obter_scores_triagem,
+    atualizar_metadados_caso, carregar_dados_caso, criar_sketch, listar_sketches_do_caso, obter_scores_triagem,
 )
 from lcfo_ui.dados import DADOS
 from lcfo_ui.grafo import gerar_svg_miniatura_cluster
@@ -100,8 +101,7 @@ def render(ctx: "Pagina") -> None:
                 with ui.grid().classes('grid-cols-3 gap-4 w-full mt-2'):
                     for sk in sketches:
                         cluster_sk = next((c for c in DADOS.cluster_info if c["id"] == sk["cluster_origem_id"]), None) if sk["cluster_origem_id"] else None
-                        nos_extra_sk, _ = carregar_nos_extras_sketch(sk["id_sketch"])
-                        total_nos_sk = (cluster_sk["tamanho"] if cluster_sk else 0) + len(nos_extra_sk)
+                        total_nos_sk = (cluster_sk["tamanho"] if cluster_sk else 0) + overlay.contar(sk["id_sketch"])
                         qtd_tel_sk = (cluster_sk["qtd_tels"] if cluster_sk else 0)
                         qtd_cpf_sk = (cluster_sk["qtd_cpfs"] if cluster_sk else 0)
                         qtd_placa_sk = (cluster_sk.get("qtd_placas", 0) if cluster_sk else 0)

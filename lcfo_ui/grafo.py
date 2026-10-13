@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional
 from nicegui import app, ui
 
 from lcfo_dominio import tipos
+from lcfo_ui import overlay
 from lcfo_ui.config import FONT_PADRAO, ESPACAMENTO_PADRAO
 from lcfo_ui.servicos import carregar_posicoes_layout_caso, processar_subgrafo_caso, processar_grafo_dataframe_em_cache
 from lcfo_ui.dados import DADOS
@@ -173,7 +174,7 @@ def montar_payload_grafo(st: SessionState, identificador_caso, tem_cluster, clus
             font_slider=FONT_PADRAO, espacamento=ESPACAMENTO_PADRAO
         )
 
-    balde = st.nos_enriquecidos.get(identificador_caso, {"nodes": {}, "edges": {}})
+    balde = overlay.carregar(st, identificador_caso)      # tabelas do sketch (cache na sessão)
     ids_presentes = {n["id"] for n in vis_nodes}
     vis_nodes = vis_nodes + [n for nid, n in balde["nodes"].items() if nid not in ids_presentes]
     ids_arestas = {e.get("id") for e in vis_edges if e.get("id")}

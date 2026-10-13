@@ -17,7 +17,10 @@ import pytest
 from nicegui import ui
 from nicegui.testing import User
 
+import database
 import enrich_engine
+import sqlite3
+from lcfo_dominio import sketch_repo
 from lcfo_ui.contexto import Pagina
 from lcfo_ui.dados import DADOS
 from lcfo_ui.grafo import GrafoBidirecionalNiceGUI
@@ -150,6 +153,7 @@ async def test_add_pela_gaveta_foca_o_cpf_e_atualiza_a_lista(user: User) -> None
     ctx = _ctx_da_sessao(user)
     # um CPF fora da célula aberta (de outra célula), digitado com pontuação
     fora = next(n for c in DADOS.cluster_info[1:] for n in c["nodes"] if n.startswith("CPF_"))
+    inicio = sketch_repo.agora()
     await _clicar(user, list(user.find("Add").elements))
     await _esperar()
     campo = next(e for e in user.find(ui.input).elements if (e.props.get("placeholder") or "").startswith("Digite"))
@@ -157,9 +161,18 @@ async def test_add_pela_gaveta_foca_o_cpf_e_atualiza_a_lista(user: User) -> None
     await _clicar(user, list(user.find("Buscar e Adicionar").elements))
     await _esperar(20)
     assert ctx.st.entidade_foco == fora                                # o grafo abre focado no CPF adicionado
-    balde = ctx.st.nos_enriquecidos[ctx.st.sketch_ativo_id]["nodes"]
-    assert fora in balde and not any(k.startswith("EMPRESA_") for k in balde)
-    await user.should_see(f"Entities ({len(set(DADOS.cluster_info[0]['nodes']) | set(balde))})", retries=50)
-    ctx.st.nos_enriquecidos.pop(ctx.st.sketch_ativo_id, None)         # não deixa rastro no sketch real
-    from lcfo_ui.servicos import salvar_nos_extras_sketch
-    salvar_nos_extras_sketch(ctx.st.sketch_ativo_id, {}, {})
+    sk = ctx.st.sketch_ativo_id
+    balde = sketch_repo.carregar_overlay(sk)["nodes"]                  # gravado nas tabelas do sketch
+    try:
+        assert fora in balde and not any(k.startswith("EMPRESA_") for k in balde)
+        assert balde[fora]["origem"] == "manual"                       # o pedido; os vizinhos vêm como 'pivo'
+        assert all(v["origem"] == "pivo" for k, v in balde.items() if k != fora)
+        await user.should_see(f"Entities ({len(set(DADOS.cluster_info[0]['nodes']) | set(balde))})", retries=50)
+    finally:
+        # Não deixa rastro no sketch real (exclusão física só aqui, no teste: a interface nunca apaga).
+        ctx.st.nos_enriquecidos.pop(sk, None)
+        con = sqlite3.connect(database.DB_PATH)
+        for tab in ("sketch_entidades", "sketch_vinculos", "sketch_eventos"):
+            col = "quando" if tab == "sketch_eventos" else "criado_em"
+            con.execute(f"DELETE FROM {tab} WHERE id_sketch = ? AND {col} >= ?", (sk, inicio))
+        con.commit(); con.close()

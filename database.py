@@ -260,6 +260,10 @@ def garantir_schema_db():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sketch_caso ON caso_sketches(id_caso)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sketch_cluster ON caso_sketches(cluster_origem_id)")
 
+        # Tabelas do sketch (entidades, vínculos, posições, eventos, aliases): lcfo_dominio/sketch_repo.py
+        from lcfo_dominio.sketch_repo import garantir_schema as _garantir_schema_sketch
+        _garantir_schema_sketch(cursor)
+
         conn.commit()
     finally:
         conn.close()
@@ -518,6 +522,8 @@ def remover_sketch(id_sketch):
 
 
 def salvar_nos_extras_sketch(id_sketch, nos_dict, arestas_dict):
+    """OBSOLETO: o overlay do sketch vive em lcfo_dominio/sketch_repo.py. A coluna nos_extras_json
+    fica só para leitura (migração) por duas versões; não chame isto em código novo."""
     conn = get_db_connection()
     try:
         cursor = conn.cursor()

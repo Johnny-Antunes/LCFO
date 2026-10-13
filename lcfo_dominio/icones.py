@@ -8,6 +8,7 @@ exigia mexer lá. Agora o registro de tipos (tipos.py) aponta para uma chave daq
 from __future__ import annotations
 
 import urllib.parse
+from functools import lru_cache
 
 _B = 'fill="none" stroke="#FFFFFF"'
 
@@ -24,6 +25,7 @@ PICTOGRAMAS = {
 }
 
 
+@lru_cache(maxsize=256)
 def svg_no(icone: str, cor_bg: str, cor_borda: str, is_hub: bool = False) -> str:
     """Data URI do nó: círculo na cor do tipo com o pictograma branco (hub: borda laranja grossa)."""
     stroke_w = "3.5" if is_hub else "1.8"

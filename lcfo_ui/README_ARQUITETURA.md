@@ -36,6 +36,12 @@ inteira vive neste pacote, um assunto por arquivo.
 | `componente_mapa/data/brasil.topo.json` | Malha própria (IBGE, Censo 2022), gerada por `tools/gerar_malha.py` |
 | `tools/gerar_malha.py` | Regera a malha a partir das APIs do IBGE (precisa de internet; rodar só se o IBGE atualizar a malha) |
 | `tools/gerar_criacoes_teste.py` | Gera Criações Diárias sintéticas com cenários de alerta plantados; `--remover` apaga do banco |
+| `lcfo_dominio/tipos.py` | Registro único dos tipos de entidade (prefixo, cor, ícone, campos, normalização, detecção). Tipo novo = um `registrar()` aqui |
+| `lcfo_dominio/icones.py` | Pictogramas SVG dos nós |
+| `lcfo_dominio/sketch_repo.py` | Tabelas do sketch (entidades, vínculos, posições, eventos, aliases): toda escrita em transação com evento; remoção lógica e lixeira; migração do antigo `nos_extras_json` |
+| `lcfo_ui/overlay.py` | Ponte da sessão com o `sketch_repo` (`st.nos_enriquecidos` é só cache) |
+
+`lcfo_dominio/` não importa NiceGUI: a interface chama, os testes exercitam direto.
 
 Testar o mapa isolado (sem o app): `python -m http.server` dentro de `componente_mapa/` e abrir
 `index.html?payload=_payloads/arquivo.json&uf=SP&metrica=volume`.

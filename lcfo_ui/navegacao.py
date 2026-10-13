@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from nicegui import ui
 
-from lcfo_ui.servicos import carregar_sketch, carregar_nos_extras_sketch
+from lcfo_ui.servicos import carregar_sketch
+from lcfo_ui import overlay
 from lcfo_ui.dados import resolver_dossie_do_cluster
 
 from typing import TYPE_CHECKING
@@ -42,9 +43,7 @@ def criar_navegacao(ctx: "Pagina") -> None:
         if not sketch:
             ui.notify("Sketch não encontrado.", type="negative")
             return
-        if id_sketch not in st.nos_enriquecidos:
-            nos_extra, arestas_extra = carregar_nos_extras_sketch(id_sketch)
-            st.nos_enriquecidos[id_sketch] = {"nodes": nos_extra, "edges": arestas_extra}
+        overlay.carregar(st, id_sketch)          # tabelas do sketch -> cache da sessão
 
         st.caso_ativo_id = sketch["id_caso"]
         st.sketch_ativo_id = id_sketch

@@ -15,7 +15,8 @@ from nicegui import ui
 from lcfo_ui.config import (
     TEM_ENRICH_ENGINE, CORES_POR_TIPO, enriquecer_entidade_local, CORES_STATUS, LABELS_FILTRO_TIPO, CLASSE_MENU_PADRAO,
 )
-from lcfo_ui.servicos import carregar_sketch, salvar_nos_extras_sketch
+from lcfo_ui.servicos import carregar_sketch
+from lcfo_ui import overlay
 from lcfo_ui.dados import DADOS
 from lcfo_dominio import tipos
 
@@ -53,7 +54,7 @@ def criar_sidebar(ctx: "Pagina") -> None:
                     c_obj = next((c for c in DADOS.cluster_info
                                   if sketch_ativo and c["id"] == sketch_ativo.get("cluster_origem_id")), None)
                     nos_base = list(c_obj["nodes"]) if c_obj else []
-                    balde = st.nos_enriquecidos.get(identificador_caso, {"nodes": {}, "edges": {}})
+                    balde = overlay.carregar(st, identificador_caso)     # tabelas do sketch (cache na sessão)
                     # Descoberta (sem célula salva): as entidades vêm do próprio df — antes a lista ficava vazia.
                     nomes_desc: Dict[str, str] = {}
                     if not c_obj and st.dados_descoberta is not None:
@@ -126,9 +127,10 @@ def criar_sidebar(ctx: "Pagina") -> None:
                             )).props('dense').classes('flex-1 bg-[#18181A] hover:bg-[#222225] text-gray-300 text-xs border border-[#2B2B2F] rounded-md')
                             if qtd_enrich > 0:
                                 def _limpar_enrich():
-                                    st.nos_enriquecidos.pop(identificador_caso, None)
-                                    if st.sketch_ativo_id:
-                                        salvar_nos_extras_sketch(st.sketch_ativo_id, {}, {})
+                                    # Vai para a lixeira do sketch (reversível), não é mais apagado de vez.
+                                    r_ = overlay.limpar(st, identificador_caso)
+                                    if r_.get("lote"):
+                                        ui.notify(f"{r_['nos']} entidade(s) e {r_['vinculos']} vínculo(s) foram para a lixeira do sketch.")
                                     ctx.workspace.refresh()
                                     ctx.sidebar_container.refresh()
                                 ui.button('Limpar Enrich', on_click=_limpar_enrich).props('dense').classes('flex-1 bg-[#18181A] hover:bg-[#222225] text-gray-300 text-xs border border-[#2B2B2F] rounded-md')
@@ -327,13 +329,8 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                     if not res.get("total_encontrado"):
                                         ui.notify(f"{opcoes_tipo.get(tp, tp)} '{v}' não encontrado no acervo (Blacklist + Criações).", type="warning")
                                         return
-                                    balde_local = st.nos_enriquecidos.setdefault(identificador_caso, {"nodes": {}, "edges": {}})
-                                    for n_novo in res.get("novos_nos", []):
-                                        balde_local["nodes"].setdefault(n_novo["id"], n_novo)
-                                    for e_novo in res.get("novas_arestas", []):
-                                        balde_local["edges"].setdefault(e_novo["id"], e_novo)
-                                    if st.sketch_ativo_id:
-                                        salvar_nos_extras_sketch(st.sketch_ativo_id, balde_local["nodes"], balde_local["edges"])
+                                    # A entidade pedida entra como 'manual'; os vizinhos, como 'pivo'.
+                                    overlay.adicionar_resultado_enrich(st, identificador_caso, res, manual=res.get("no_origem"))
                                     vizinhos = len(res.get("novos_nos", [])) - 1
                                     ui.notify(f"Adicionado com {vizinhos} vínculo(s) direto(s) em {res['total_encontrado']} assistência(s).", type="positive")
                                     st.entidade_foco = res.get("no_origem")          # o grafo já abre focado nele

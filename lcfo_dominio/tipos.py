@@ -78,6 +78,10 @@ class Candidato(NamedTuple):
     valor: str         # valor canônico
 
 
+# Fonte dos rótulos dos nós no vis-network (a mesma do grafo do cluster, graph_engine).
+FONTE_NO = {"color": "#EDEDED", "size": 11, "face": "Segoe UI, -apple-system, sans-serif",
+            "background": "rgba(20, 20, 22, 0.94)", "strokeWidth": 0}
+
 REGISTRO: Dict[str, TipoEntidade] = {}
 _POR_PREFIXO: Dict[str, TipoEntidade] = {}
 PISO_DETECCAO = 50
