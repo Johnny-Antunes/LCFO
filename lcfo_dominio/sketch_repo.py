@@ -531,19 +531,35 @@ def _no_vis(r: sqlite3.Row) -> Dict[str, Any]:
 
 def _aresta_vis(r: sqlite3.Row) -> Dict[str, Any]:
     e = json.loads(r["extra_json"] or "{}")
-    if not e:                                    # vínculo manual: estilo pela situação e direção
+    if not e:                                    # vínculo manual/anotação: estilo pela situação e direção
         hip = r["situacao"] == "hipotese"
-        e = {"title": (r["rotulo"] or "vínculo") + (" (hipótese)" if hip else "") + (f"\n{r['observacao']}" if r["observacao"] else ""),
-             "label": r["rotulo"] or "", "width": 1.6, "dashes": hip,
-             "color": {"color": "#A1A1AA", "highlight": "#FF7300", "opacity": 0.9},
-             "arrows": {"to": {"enabled": r["direcao"] == "de_para", "scaleFactor": 0.5},
-                        "from": {"enabled": r["direcao"] == "para_de", "scaleFactor": 0.5}}}
+        detalhes = [x for x in (
+            "hipótese" if hip else "confirmado", f"data {r['data_ref']}" if r["data_ref"] else "",
+            f"confiança {r['confianca']}/5" if r["confianca"] else "", r["observacao"] or "",
+            "anotação sobre vínculo da base" if r["origem"] == "anotacao" else "") if x]
+        e = {"title": (r["rotulo"] or "vínculo") + "\n" + " · ".join(detalhes),
+             "label": r["rotulo"] or "", "width": 1.8, "dashes": [6, 4] if hip else False,
+             "font": {"color": "#EDEDED", "size": 10, "strokeWidth": 3, "strokeColor": "#121214", "align": "top"},
+             "manter_setas": True,       # o iframe não troca a direção escolhida pelo analista
+             "arrows": {"to": {"enabled": r["direcao"] == "de_para", "scaleFactor": 0.5, "type": "arrow"},
+                        "from": {"enabled": r["direcao"] == "para_de", "scaleFactor": 0.5, "type": "arrow"}}}
     elif r["rotulo"]:
         e["label"] = r["rotulo"]
-    e.update({"id": r["id"], "from": r["de_id"], "to": r["para_id"], "origem": r["origem"], "situacao": r["situacao"]})
-    if r["data_ref"]:
-        e["data_ref"] = r["data_ref"]
+    e.update({"id": r["id"], "from": r["de_id"], "to": r["para_id"], "origem": r["origem"], "situacao": r["situacao"],
+              "rotulo": r["rotulo"] or "", "direcao": r["direcao"], "data_ref": r["data_ref"] or "",
+              "confianca": r["confianca"], "observacao": r["observacao"] or "", "ref_oficial": r["ref_oficial"] or ""})
     return e
+
+
+def carregar_vinculo(id_sketch: str, id_vinculo: str) -> Optional[Dict[str, Any]]:
+    """Um vínculo ativo no formato do vis (resposta das escritas: patch de uma aresta só)."""
+    conn = database.get_db_connection()
+    try:
+        r = conn.execute("SELECT * FROM sketch_vinculos WHERE id = ? AND id_sketch = ? AND removido_em IS NULL",
+                         (id_vinculo, id_sketch)).fetchone()
+        return _aresta_vis(r) if r else None
+    finally:
+        conn.close()
 
 
 def carregar_overlay(id_sketch: str, layout: str = "organico") -> Dict[str, Dict[str, Dict[str, Any]]]:

@@ -321,3 +321,9 @@ RELACOES_GERAIS = ("vizinhos", "mesmo endereço")
 def sugestoes_vinculo(tipo_a: str, tipo_b: str) -> Tuple[str, ...]:
     """Rótulos sugeridos para um vínculo manual entre dois tipos (texto livre continua aceito)."""
     return _RELACOES_POR_PAR.get(frozenset({tipo_a, tipo_b}), ()) + RELACOES_GERAIS
+
+
+def payload_sugestoes() -> Dict[str, List[str]]:
+    """Para o iframe: "tipoA|tipoB" (ordem alfabética) -> rótulos sugeridos, para todo par do registro."""
+    chaves = sorted(REGISTRO)
+    return {f"{a}|{b}": list(sugestoes_vinculo(a, b)) for i, a in enumerate(chaves) for b in chaves[i:]}

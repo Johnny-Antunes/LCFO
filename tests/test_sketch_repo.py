@@ -89,7 +89,7 @@ def test_vinculo_manual_hipotese_tracejado(sketch):
     b = repo.criar_entidade(sketch, "cpf", "111.444.777-35")
     vid = repo.criar_vinculo(sketch, a, b, rotulo="cônjuge", situacao="hipotese", observacao="informado pelo cliente")
     e = repo.carregar_overlay(sketch)["edges"][vid]
-    assert e["dashes"] is True and e["label"] == "cônjuge" and e["situacao"] == "hipotese"
+    assert e["dashes"] == [6, 4] and e["label"] == "cônjuge" and e["situacao"] == "hipotese"
     repo.atualizar_vinculo(sketch, vid, situacao="confirmado")
     assert repo.carregar_overlay(sketch)["edges"][vid]["dashes"] is False
     with pytest.raises(ValueError):

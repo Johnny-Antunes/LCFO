@@ -203,5 +203,6 @@ def montar_payload_grafo(st: SessionState, identificador_caso, tem_cluster, clus
         "base_font_size": FONT_PADRAO,
         # Registro de tipos (chave, rótulo, cor, ícone): o iframe monta filtros e legenda a partir dele.
         "tipos": tipos.payload_tipos({n.get("tipo") for n in vis_nodes}),
+        "sugestoes_vinculo": tipos.payload_sugestoes(),        # rótulos sugeridos por par de tipos (item 3)
     }
     return payload, vis_nodes, vis_edges, hub_id

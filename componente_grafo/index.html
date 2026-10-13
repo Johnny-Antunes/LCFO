@@ -392,6 +392,19 @@
         .qa-chip.ativo { border-color: var(--primary); background: rgba(255,115,0,0.14); }
         .qa-dica { margin-top: 6px; font-size: 10px; color: var(--text-muted); }
         .qa-dica.alerta { color: #C9A66B; }
+        /* Menu do vínculo manual (item 3): mesmo vidro do quick-add. */
+        .link-menu { position: absolute; z-index: 41; width: 300px; display: none; background: var(--card-glass); border: 1px solid var(--border);
+            border-radius: 10px; padding: 10px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 12px 32px rgba(0,0,0,0.55); }
+        .link-menu .lm-titulo { font-size: 12px; font-weight: 700; color: var(--text); }
+        .link-menu .lm-pontas { font-size: 10px; color: var(--text-muted); margin: 2px 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .link-menu input, .link-menu select { width: 100%; box-sizing: border-box; background: var(--surface); border: 1px solid var(--border);
+            color: var(--text); border-radius: 6px; padding: 5px 7px; font-size: 11px; outline: none; color-scheme: dark; }
+        .link-menu input:focus, .link-menu select:focus { border-color: var(--primary); }
+        .link-menu .lm-linha { display: flex; gap: 6px; margin-top: 6px; }
+        .link-menu .lm-aviso { font-size: 10px; color: #C9A66B; min-height: 12px; margin-top: 3px; }
+        .link-menu .lm-botoes { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+        .link-menu button { font-size: 11px; border-radius: 6px; padding: 4px 10px; border: 1px solid var(--border); background: none; color: var(--text-muted); cursor: pointer; }
+        .link-menu button.primario { background: var(--primary); border-color: var(--primary); color: #fff; font-weight: 600; }
         .flowsint-ctx-menu {
             position: absolute; z-index: 1000; display: none;
             background: var(--card-glass); border: 1px solid var(--border);
@@ -573,6 +586,25 @@
         <div id="qa-dica" class="qa-dica">Enter cria · Tab alterna o tipo · Esc cancela</div>
     </div>
 
+    <div id="link-menu" class="link-menu">
+        <div class="lm-titulo" id="lm-titulo">Novo vínculo</div>
+        <div class="lm-pontas" id="lm-pontas"></div>
+        <input id="lm-rotulo" list="lm-sugestoes" autocomplete="off" placeholder="Rótulo (pai, sócio, laranja…)" />
+        <datalist id="lm-sugestoes"></datalist>
+        <div id="lm-aviso" class="lm-aviso"></div>
+        <div class="lm-linha">
+            <select id="lm-direcao" title="Direção"></select>
+            <select id="lm-situacao" title="Situação"><option value="confirmado">Confirmado</option><option value="hipotese">Hipótese</option></select>
+        </div>
+        <div class="lm-linha">
+            <input id="lm-data" type="date" title="Data de referência (opcional)" />
+            <select id="lm-confianca" title="Confiança (opcional)"><option value="">Confiança</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+        </div>
+        <div class="lm-linha"><input id="lm-obs" placeholder="Observação ou fonte (ex.: informado pelo cliente em 12/09)" /></div>
+        <div class="lm-botoes"><button onclick="cancelarMenuVinculo()">Cancelar</button><button class="primario" onclick="confirmarMenuVinculo()">Gravar</button></div>
+        <div class="qa-dica">Enter grava · Esc descarta</div>
+    </div>
+
     <!-- MENU 1: CONTEXTO DO NÓ -->
     <div id="ctx-node-menu" class="flowsint-ctx-menu">
         <div class="ctx-header">
@@ -611,6 +643,8 @@
         </div>
         <div class="ctx-header-actions">
             <button class="ctx-icon-btn" onclick="ctxCopiarRotuloEdge()" data-tip="Copiar Título do Vínculo"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+            <button class="ctx-icon-btn" id="ctx-editar-edge" onclick="ctxEditarEdge()" data-tip="Editar vínculo"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+            <button class="ctx-icon-btn" id="ctx-anotar-edge" onclick="ctxAnotarEdge()" data-tip="Anotar vínculo (a aresta da base fica intacta)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/></svg></button>
             <button class="ctx-icon-btn ctx-perigo" id="ctx-remover-edge" onclick="ctxRemoverEdge()" data-tip="Remover vínculo do sketch"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>
             <button class="ctx-icon-btn" onclick="ctxDestacarEdge()" data-tip="Destacar Apenas Este Vínculo"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
         </div>
@@ -629,6 +663,7 @@
             </div>
             <div class="ctx-separator"></div>
             <div class="ctx-item" onclick="ctxCopiarLoteTexto()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copiar lista como texto</div>
+            <div class="ctx-item" id="ctx-criar-vinculo" onclick="ctxCriarVinculoSelecao()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg> Criar vínculo…</div>
             <div class="ctx-item ctx-perigo" onclick="ctxRemoverSelecao()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Remover selecionados do sketch…</div>
             <div class="ctx-item" onclick="ctxExportarLoteJson()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> Exportar seleção como JSON</div>
         </div>
@@ -1574,6 +1609,9 @@
                 const rotulo = (edgeObj?.title || edgeObj?.label || 'Vínculo relacional').replace('Vínculo relacional: ', '');
                 document.getElementById('ctx-edge-input').value = rotulo;
                 document.getElementById('ctx-remover-edge').style.display = (edgeObj && edgeObj.origem) ? '' : 'none';
+                const editavel = !!(edgeObj && (edgeObj.origem === 'manual' || edgeObj.origem === 'anotacao'));
+                document.getElementById('ctx-editar-edge').style.display = editavel ? '' : 'none';
+                document.getElementById('ctx-anotar-edge').style.display = (edgeObj && !edgeObj.origem) ? '' : 'none';
                 calcularPosicaoSeguraMenu(document.getElementById('ctx-edge-menu'), domX, domY, 'flex');
                 return;
             }
@@ -1585,6 +1623,7 @@
             document.getElementById('ctx-bg-multi-section').style.display = temSelecao ? 'block' : 'none';
             if (temSelecao) {
                 document.getElementById('ctx-multi-count').innerText = `${selectedNodesQueue.length} selecionado(s)`;
+                document.getElementById('ctx-criar-vinculo').style.display = selectedNodesQueue.length === 2 ? '' : 'none';
             }
             calcularPosicaoSeguraMenu(document.getElementById('ctx-bg-menu'), domX, domY, 'block');
         }
@@ -1678,6 +1717,167 @@
             montarFiltrosTipo();
             if (tiposOcultos.size) aplicarFiltroTipo();
             if (p.focus && nodeIndexMap.has(p.focus)) selectInspectedNode(p.focus);
+        }
+
+        // ---------------------------------------------------------------- vínculo manual com rascunho (item 3)
+        // Rascunho só no navegador: Esc descarta sem rastro. Gravar manda edge_create; o Python
+        // responde com patch trocando o rascunho pela aresta real (ou removendo, com aviso).
+        let sugestoesVinculo = {};
+        const lig = { origem: null, mouse: null };           // Alt+arrastar em andamento
+        const lm = { aberto: false, modo: null, rascunho: null, aresta: null, de: null, para: null, refOficial: null, abertoEm: 0 };
+
+        function desenharLinhaElastica(ctx) {
+            if (!lig.origem || !lig.mouse) return;
+            const p = network.getPositions([lig.origem])[lig.origem];
+            if (!p) return;
+            ctx.save();
+            ctx.setLineDash([6, 4]); ctx.strokeStyle = '#FF7300'; ctx.lineWidth = 1.6 / network.getScale();
+            ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(lig.mouse.x, lig.mouse.y); ctx.stroke();
+            ctx.restore();
+        }
+
+        function domDoEvento(e) {
+            const r = container.getBoundingClientRect();
+            return { x: e.clientX - r.left, y: e.clientY - r.top };
+        }
+
+        // Alt foca a barra de menus em alguns navegadores no Windows: bloqueado aqui.
+        document.addEventListener('keydown', function(e) { if (e.key === 'Alt') e.preventDefault(); });
+        container.addEventListener('pointerdown', function(e) {
+            if (!e.altKey || !network || e.button !== 0) return;
+            const id = network.getNodeAt(domDoEvento(e));
+            if (!id || String(id).startsWith('tmp_')) return;
+            e.preventDefault(); e.stopPropagation();          // não arrasta o nó nem a vista
+            lig.origem = id; lig.mouse = network.DOMtoCanvas(domDoEvento(e));
+        }, true);
+        window.addEventListener('pointermove', function(e) {
+            if (!lig.origem) return;
+            lig.mouse = network.DOMtoCanvas(domDoEvento(e)); network.redraw();
+        });
+        window.addEventListener('pointerup', function(e) {
+            if (!lig.origem) return;
+            const de = lig.origem, para = network.getNodeAt(domDoEvento(e));
+            lig.origem = null; lig.mouse = null; network.redraw();
+            if (para && para !== de && !String(para).startsWith('tmp_')) criarRascunho(de, para);   // no vazio: cancela
+        }, true);
+
+        function criarRascunho(de, para, refOficial) {
+            const id = 'draft_' + Math.random().toString(36).slice(2, 10);
+            const e = { id, from: de, to: para, dashes: [3, 3], width: 1.6, label: '', manter_setas: true,
+                        color: { color: '#A1A1AA', highlight: '#FF7300', inherit: false, opacity: 0.9 },
+                        arrows: { to: { enabled: true, scaleFactor: 0.5, type: 'arrow' } } };
+            rawEdges.push(e);
+            const par = [de, para].sort().join('__');
+            const afetadas = rawEdges.filter(x => [x.from, x.to].sort().join('__') === par);
+            const cor = e.color; aplicarCurvaturaECoresArestas(afetadas); e.color = cor;     // curva sem sobrepor a oficial
+            edgesDataSet.update(afetadas);
+            abrirMenuVinculo({ modo: refOficial ? 'anotar' : 'criar', rascunho: e, de, para, refOficial });
+        }
+
+        function rotuloCurto(id) {
+            const n = nodeIndexMap.get(id);
+            const t = (n && (n.label || n.valor)) || id;
+            return t.length > 18 ? t.slice(0, 17) + '…' : t;
+        }
+
+        function abrirMenuVinculo(o) {
+            ocultarTodosMenusContexto(); fecharQuickAdd && qa.aberto && fecharQuickAdd();
+            const a = o.aresta;
+            Object.assign(lm, { aberto: true, modo: o.modo, rascunho: o.rascunho || null, aresta: a || null,
+                                de: a ? a.from : o.de, para: a ? a.to : o.para, refOficial: o.refOficial || null, abertoEm: Date.now() });
+            const A = rotuloCurto(lm.de), B = rotuloCurto(lm.para);
+            document.getElementById('lm-titulo').textContent = { criar: 'Novo vínculo', editar: 'Editar vínculo', anotar: 'Anotar vínculo da base' }[o.modo];
+            document.getElementById('lm-pontas').textContent = `${A}  ↔  ${B}`;
+            document.getElementById('lm-direcao').innerHTML =
+                `<option value="de_para">${A} → ${B}</option><option value="para_de">${B} → ${A}</option><option value="nenhuma">sem seta</option>`;
+            const tA = (nodeIndexMap.get(lm.de) || {}).tipo || '', tB = (nodeIndexMap.get(lm.para) || {}).tipo || '';
+            const sug = sugestoesVinculo[[tA, tB].sort().join('|')] || ['vizinhos', 'mesmo endereço'];
+            document.getElementById('lm-sugestoes').innerHTML = sug.map(s => `<option value="${s}"></option>`).join('');
+            lm.sugestoes = sug;
+            document.getElementById('lm-rotulo').value = a ? (a.rotulo || '') : '';
+            document.getElementById('lm-direcao').value = a ? (a.direcao || 'de_para') : 'de_para';
+            document.getElementById('lm-situacao').value = a ? (a.situacao || 'confirmado') : 'confirmado';
+            document.getElementById('lm-data').value = a ? (a.data_ref || '') : '';
+            document.getElementById('lm-confianca').value = a && a.confianca ? String(a.confianca) : '';
+            document.getElementById('lm-obs').value = a ? (a.observacao || '') : '';
+            avisoRotulo();
+            const pa = network.canvasToDOM(network.getPositions([lm.de])[lm.de] || { x: 0, y: 0 });
+            const pb = network.canvasToDOM(network.getPositions([lm.para])[lm.para] || { x: 0, y: 0 });
+            const box = document.getElementById('link-menu'), r = container.getBoundingClientRect();
+            box.style.display = 'block';
+            box.style.left = Math.max(8, Math.min((pa.x + pb.x) / 2 + 12, r.width - 312)) + 'px';
+            box.style.top = Math.max(8, Math.min((pa.y + pb.y) / 2 + 12, r.height - box.offsetHeight - 8)) + 'px';
+            setTimeout(() => document.getElementById('lm-rotulo').focus(), 0);
+        }
+
+        function avisoRotulo() {
+            const v = document.getElementById('lm-rotulo').value.trim().toLowerCase();
+            const fora = v && !(lm.sugestoes || []).some(s => s.toLowerCase() === v);
+            document.getElementById('lm-aviso').textContent = fora ? 'Fora da lista sugerida (aceito como texto livre).' : '';
+        }
+        document.getElementById('lm-rotulo').addEventListener('input', avisoRotulo);
+
+        function fecharMenuVinculo() {
+            lm.aberto = false;
+            document.getElementById('link-menu').style.display = 'none';
+        }
+
+        function cancelarMenuVinculo() {
+            if (lm.rascunho) aplicarPatchGrafo({ remove: { edges: [lm.rascunho.id] } });     // rascunho some sem rastro
+            fecharMenuVinculo();
+        }
+
+        function camposDoMenu() {
+            return {
+                rotulo: document.getElementById('lm-rotulo').value.trim(),
+                direcao: document.getElementById('lm-direcao').value,
+                situacao: document.getElementById('lm-situacao').value,
+                data_ref: document.getElementById('lm-data').value,
+                confianca: document.getElementById('lm-confianca').value,
+                observacao: document.getElementById('lm-obs').value.trim(),
+            };
+        }
+
+        function estiloOtimista(c) {
+            return { label: c.rotulo, dashes: c.situacao === 'hipotese' ? [6, 4] : false, manter_setas: true,
+                     arrows: { to: { enabled: c.direcao === 'de_para', scaleFactor: 0.5, type: 'arrow' },
+                               from: { enabled: c.direcao === 'para_de', scaleFactor: 0.5, type: 'arrow' } } };
+        }
+
+        function confirmarMenuVinculo() {
+            const c = camposDoMenu();
+            if (lm.modo === 'editar' && lm.aresta) {
+                // Otimista: aplica já; se a gravação falhar, o Python devolve os valores antigos.
+                aplicarPatchGrafo({ update: { edges: [{ id: lm.aresta.id, ...estiloOtimista(c), ...c }] } });
+                sendValueToStreamlit({ tipo: "edge_update", id: lm.aresta.id, ...c, ts: Date.now() });
+            } else if (lm.rascunho) {
+                edgesDataSet.update({ id: lm.rascunho.id, ...estiloOtimista(c) });
+                sendValueToStreamlit({ tipo: "edge_create", tmp_id: lm.rascunho.id, de: lm.de, para: lm.para,
+                                       ref_oficial: lm.refOficial || '', ...c, ts: Date.now() });
+            }
+            lm.rascunho = null;
+            fecharMenuVinculo();
+        }
+
+        document.getElementById('link-menu').addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelarMenuVinculo(); }
+            else if (e.key === 'Enter' && e.target.tagName !== 'SELECT') { e.preventDefault(); confirmarMenuVinculo(); }
+        });
+        document.addEventListener('mousedown', function(e) {      // clique fora descarta o rascunho
+            if (lm.aberto && Date.now() - lm.abertoEm > 300 && !e.target.closest('#link-menu')) cancelarMenuVinculo();
+        });
+
+        function ctxEditarEdge() {
+            const e = rawEdges.find(x => x.id === contextMenuEdgeId); ocultarTodosMenusContexto();
+            if (e) abrirMenuVinculo({ modo: 'editar', aresta: e });
+        }
+        function ctxAnotarEdge() {
+            const e = rawEdges.find(x => x.id === contextMenuEdgeId); ocultarTodosMenusContexto();
+            if (e) criarRascunho(e.from, e.to, e.id);
+        }
+        function ctxCriarVinculoSelecao() {
+            ocultarTodosMenusContexto();
+            if (selectedNodesQueue.length === 2) criarRascunho(selectedNodesQueue[0], selectedNodesQueue[1]);
         }
 
         // ---------------------------------------------------------------- quick-add e colar (item 2)
@@ -2068,7 +2268,7 @@
                         opacity: 0.80
                     };
 
-                    e.arrows = {
+                    if (!e.manter_setas) e.arrows = {
                         to: {
                             enabled: true,
                             scaleFactor: 0.42,
@@ -2284,9 +2484,15 @@
             network.on("oncontext", handleContextMenu);
             // Duplo clique no FUNDO abre o quick-add (sobre nó/aresta fica livre para outros usos).
             network.on("doubleClick", function(params) {
+                if (!(params.nodes && params.nodes.length) && params.edges && params.edges.length === 1) {
+                    const e = rawEdges.find(x => x.id === params.edges[0]);       // duplo clique no vínculo: edita
+                    if (e && (e.origem === 'manual' || e.origem === 'anotacao')) abrirMenuVinculo({ modo: 'editar', aresta: e });
+                    return;
+                }
                 if ((params.nodes && params.nodes.length) || (params.edges && params.edges.length)) return;
                 abrirQuickAdd(params.pointer.DOM, params.pointer.canvas);
             });
+            network.on("afterDrawing", desenharLinhaElastica);
             network.on("dragStart", function() {
                 ocultarTodosMenusContexto();
                 hoveredNodeIdTooltip = null;
@@ -2410,6 +2616,7 @@
             nodesDataSet.clear(); edgesDataSet.clear();
             nodesDataSet.add(rawNodes); edgesDataSet.add(rawEdges);
             if (Array.isArray(novosDados.tipos)) tiposPayload = novosDados.tipos;
+            if (novosDados.sugestoes_vinculo) sugestoesVinculo = novosDados.sugestoes_vinculo;
             montarFiltrosTipo();
             if (tiposOcultos.size) aplicarFiltroTipo();     // o filtro sobrevive a um Enrich/atualização
 
