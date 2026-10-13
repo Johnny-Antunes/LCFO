@@ -30,6 +30,20 @@ try:
 except Exception as _e:  # o app sobe mesmo assim; o JSON antigo continua intacto
     print(f"[MIGRAÇÃO] não executada: {_e}")
 
+# Menções: indexa uma vez os pareceres antigos (o texto deles não é reescrito).
+try:
+    from lcfo_dominio import mencoes as _mencoes
+    import database as _db
+    _c = _db.get_db_connection()
+    try:
+        _vazio = _c.execute("SELECT COUNT(*) FROM parecer_mencoes").fetchone()[0] == 0
+    finally:
+        _c.close()
+    if _vazio:
+        _mencoes.reindexar_todos()
+except Exception as _e:
+    print(f"[MENÇÕES] índice não reconstruído: {_e}")
+
 instalar_tema()
 
 # reconnect_timeout: o padrão do NiceGUI é 3s — qualquer cálculo síncrono

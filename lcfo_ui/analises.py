@@ -10,7 +10,8 @@ from typing import Any, Callable, Dict
 from nicegui import ui
 
 from lcfo_ui.config import CLASSE_MENU_PADRAO
-from lcfo_ui.servicos import carregar_historico_pareceres, registrar_parecer, atualizar_parecer_historico, formatar_mencoes_forenses
+from lcfo_dominio import mencoes
+from lcfo_ui.servicos import carregar_historico_pareceres, registrar_parecer, atualizar_parecer_historico
 from lcfo_ui.dados import DADOS
 
 from typing import TYPE_CHECKING
@@ -29,10 +30,13 @@ def criar_painel_analises(ctx: "Pagina") -> None:
         with ui.dialog() as dlg_ed, ui.card().classes(f'{CLASSE_MENU_PADRAO} w-[560px] p-4'):
             ui.label('Editar Análise').classes('text-xs font-bold text-[#FF7300] uppercase tracking-wider mb-2')
             ipt_t = ui.input(label='Título (opcional):', value=h.get('titulo', '')).props('dense outlined').classes('w-full text-xs mb-2')
-            ipt_c = ui.editor(value=h['parecer']).classes('w-full mb-3').props('dense dark')
+            # o texto antigo (@CPF_...) já abre convertido em menção; só vira span no banco quando salvo
+            ipt_c = ui.editor(value=mencoes.preparar_para_exibir(h['parecer'])).classes('w-full mb-3').props('dense dark')
 
             def _salvar():
-                atualizar_parecer_historico(h['id'], ipt_t.value or "", ipt_c.value or "")
+                texto = mencoes.limpar_html(ipt_c.value or "")
+                atualizar_parecer_historico(h['id'], ipt_t.value or "", texto)
+                mencoes.reconstruir_retrolinks(h['id'], texto)
                 dlg_ed.close()
                 ui.notify("Análise atualizada.")
                 refresh_callback()
@@ -52,24 +56,27 @@ def criar_painel_analises(ctx: "Pagina") -> None:
 
         if st.mostrar_form_nova_analise:
             ipt_titulo_parecer = ui.input(placeholder='Título da análise (opcional)').props('dense outlined').classes('w-full text-xs mb-2')
-            ui.label('Use @CPF_..., @TEL_... ou @PLACA_... para destacar menções.').classes('text-[11px] text-[#71717A] mb-1')
+            ui.label('Digite @ e parte de um nome, CPF, telefone, placa, município ou sketch para mencionar (↑↓ e Enter).').classes(
+                'text-[11px] text-[#71717A] mb-1')
 
             ipt_novo_parecer = ui.editor(placeholder='Escreva a análise técnica pericial...').classes('w-full mb-2').props('dense dark')
 
             def _salvar_parecer():
-                texto = (ipt_novo_parecer.value or "").strip()
+                texto = mencoes.limpar_html((ipt_novo_parecer.value or "").strip())
                 texto_puro = re.sub(r'<[^>]*>', '', texto).strip()
                 if not texto_puro:
                     ui.notify("Escreva um parecer antes de salvar.", type="warning")
                     return
 
-                registrar_parecer(
+                novo_id = registrar_parecer(
                     identificador_dossie,
                     ipt_titulo_parecer.value or "",
                     dados_caso_info.get("analista_responsavel", ""),
                     dados_caso_info.get("status", "Em Investigação"),
                     texto,
                 )
+                if novo_id:
+                    mencoes.reconstruir_retrolinks(novo_id, texto)          # "Citado em N pareceres" no painel do nó
                 DADOS.recarregar()
                 st.mostrar_form_nova_analise = False
                 ui.notify("Análise registrada.")
@@ -97,7 +104,7 @@ def criar_painel_analises(ctx: "Pagina") -> None:
                             'click', lambda h=h: _abrir_edicao_parecer(h, refresh_callback)
                         )
                     ui.html(
-                        f"<div style='color:#CCCCCC; font-size:12px; margin-top:6px; line-height:1.6;'>{formatar_mencoes_forenses(h['parecer'])}</div>"
+                        f"<div style='color:#CCCCCC; font-size:12px; margin-top:6px; line-height:1.6;'>{mencoes.preparar_para_exibir(h['parecer'])}</div>"
                     )
         else:
             with ui.element('div').classes('w-full bg-[#18181A] border border-[#2B2B2F] p-4 rounded-lg flex items-center justify-center'):

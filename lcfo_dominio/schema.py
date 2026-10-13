@@ -86,9 +86,16 @@ DDL_INGESTAO = [
 ]
 
 
+DDL_MENCOES = [
+    "CREATE TABLE IF NOT EXISTS parecer_mencoes (id_parecer INTEGER, ref TEXT, tipo TEXT)",        # retrolinks (item 11)
+    "CREATE INDEX IF NOT EXISTS idx_pmenc_ref ON parecer_mencoes(ref)",
+    "CREATE INDEX IF NOT EXISTS idx_pmenc_par ON parecer_mencoes(id_parecer)",
+]
+
+
 def garantir_schema(cursor: sqlite3.Cursor) -> None:
     """Chamado por database.garantir_schema_db (mesma conexão, mesmo commit)."""
-    for ddl in DDL_SKETCH + DDL_PIVOS + DDL_INGESTAO:
+    for ddl in DDL_SKETCH + DDL_PIVOS + DDL_INGESTAO + DDL_MENCOES:
         cursor.execute(ddl)
     # lote de cada linha (reverter uma ingestão) e colunas não mapeadas (item 10). ADD COLUMN não reescreve a tabela.
     for tabela in ("assistencias", "criacoes_diarias"):

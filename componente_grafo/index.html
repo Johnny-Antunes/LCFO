@@ -2962,6 +2962,8 @@
                 receberPosicoesSalvas(event.data);
             } else if (event.data.type === "lcfo:quick_add_result") {
                 receberResultadoQA(event.data);
+            } else if (event.data.type === "lcfo:focar") {           // menção clicada num parecer
+                if (nodeIndexMap.has(event.data.id)) selectInspectedNode(event.data.id);
             } else if (event.data.type === "lcfo:rotulos_flags") {
                 rotulosFlags = event.data.rotulos || {};
                 montarFiltrosTipo();

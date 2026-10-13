@@ -15,6 +15,7 @@ from lcfo_ui.js_globais import (
     instalar_bloqueio_atalhos_navegador, instalar_ponte_grafo_global,
     instalar_resize_notas_global, instalar_resize_sidebar_global,
 )
+from lcfo_ui import mencoes_ui
 from lcfo_ui.navbar import criar_navbar
 from lcfo_ui.navegacao import criar_navegacao
 from lcfo_ui.ponte_grafo import instalar_receptor_grafo
@@ -32,6 +33,7 @@ def main():
     instalar_bloqueio_atalhos_navegador()
 
     instalar_receptor_grafo(ctx)
+    mencoes_ui.instalar(ctx)              # @menções nos pareceres (autocomplete e clique)
     criar_navegacao(ctx)
     criar_dialogos_globais(ctx)
     criar_busca_global(ctx)

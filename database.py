@@ -413,8 +413,10 @@ def registrar_parecer(id_caso, titulo, analista, status_no_momento, texto):
             INSERT INTO casos_historico_pareceres (id_caso, data_registro, analista, status, parecer, titulo)
             VALUES (?, ?, ?, ?, ?, ?)
         """, (id_caso, dt_agora, analista.strip(), status_no_momento, texto.strip(), titulo.strip()))
+        novo_id = cursor.lastrowid
         cursor.execute("UPDATE casos_investigacao SET data_atualizacao = ? WHERE id_caso = ?", (dt_agora, id_caso))
         conn.commit()
+        return novo_id                 # retrolinks das menções (item 11)
     finally:
         conn.close()
 

@@ -263,7 +263,18 @@ def _aba_aparencia(ctx, identificador, node_id, d, hub) -> None:
     corpo()
 
 
+def _retrolinks(node_id: str) -> None:
+    from lcfo_dominio import mencoes
+    cit = mencoes.citado_em(node_id)
+    if not cit:
+        return
+    ui.label(f"Citado em {len(cit)} parecer(es)").classes('text-[10px] font-semibold text-[#71717A] uppercase tracking-wider mt-2')
+    for p in cit[:10]:
+        ui.label(f"• {p['data_registro']} — {p['titulo'] or 'sem título'} ({p['id_caso']})").classes('text-[11px] text-gray-300')
+
+
 def _aba_origem(node_id: str, d: Dict[str, Any]) -> None:
+    _retrolinks(node_id)
     if d["oficial"]:
         of = _dados_oficiais(node_id)
         ui.label(f"Origem: blacklist · {of.get('ocorrencias', 0)} assistência(s)"
