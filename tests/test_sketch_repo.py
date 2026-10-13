@@ -120,7 +120,8 @@ def test_remover_em_cascata_e_restaurar_o_lote(sketch):
     assert cpf not in ov["nodes"] and not ov["edges"]
     lix = repo.listar_lixeira(sketch)
     assert lix[0]["n_nos"] == 1 and lix[0]["n_vinculos"] == 3 and lix[0]["motivo"] == "homônimo" and lix[0]["quem"] == "analista1"
-    assert repo.restaurar(sketch, r["lote"]) == {"nos": 1, "vinculos": 3}
+    rr = repo.restaurar(sketch, r["lote"])
+    assert (rr["nos"], rr["vinculos"], rr["ids_nos"]) == (1, 3, [cpf])
     ov = repo.carregar_overlay(sketch)
     assert cpf in ov["nodes"] and len(ov["edges"]) == 3
     assert repo.carregar_posicoes(sketch, "organico")[cpf]["x"] == 10

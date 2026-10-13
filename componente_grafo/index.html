@@ -370,6 +370,7 @@
         }
 
         /* ===================== MENUS DE CONTEXTO FLOWSINT ===================== */
+        .ctx-perigo { color: #E0684F !important; }
         .flowsint-ctx-menu {
             position: absolute; z-index: 1000; display: none;
             background: var(--card-glass); border: 1px solid var(--border);
@@ -569,6 +570,10 @@
         <div class="ctx-item" onclick="ctxCentralizar()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/></svg> Focar no Canvas</div>
         <div class="ctx-item" onclick="ctxIsolar()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg> Isolar Vizinhança (Destacar)</div>
         <div class="ctx-item" onclick="ctxIsolarVizinhanca()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg> Isolar Vizinhança (Ocultar Demais)</div>
+        <div class="ctx-separator"></div>
+        <!-- Nó trazido pelo analista (Enrich/Add/manual): sai para a lixeira. Nó oficial (blacklist): só Isolar. -->
+        <div class="ctx-item ctx-perigo" id="ctx-remover-no" onclick="ctxRemoverNo()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Remover do sketch…</div>
+        <div class="ctx-item" id="ctx-isolar-no" onclick="ctxIsolarNoOficial()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg> Isolar nó (ocultar do sketch)…</div>
         <div class="ctx-item" onclick="ctxEnrich()" style="color:var(--primary); font-weight:700;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Enriquecer Vínculos (Enrich)</div>
     </div>
 
@@ -579,6 +584,7 @@
         </div>
         <div class="ctx-header-actions">
             <button class="ctx-icon-btn" onclick="ctxCopiarRotuloEdge()" data-tip="Copiar Título do Vínculo"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+            <button class="ctx-icon-btn ctx-perigo" id="ctx-remover-edge" onclick="ctxRemoverEdge()" data-tip="Remover vínculo do sketch"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>
             <button class="ctx-icon-btn" onclick="ctxDestacarEdge()" data-tip="Destacar Apenas Este Vínculo"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>
         </div>
     </div>
@@ -596,6 +602,7 @@
             </div>
             <div class="ctx-separator"></div>
             <div class="ctx-item" onclick="ctxCopiarLoteTexto()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Copiar lista como texto</div>
+            <div class="ctx-item ctx-perigo" onclick="ctxRemoverSelecao()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Remover selecionados do sketch…</div>
             <div class="ctx-item" onclick="ctxExportarLoteJson()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg> Exportar seleção como JSON</div>
         </div>
     </div>
@@ -1526,6 +1533,9 @@
                 badgeEl.style.background = corBadge + '26';
                 badgeEl.style.color = corBadge;
                 badgeEl.style.border = '1px solid ' + corBadge + '55';
+                const doAnalista = !!(nodeObj && nodeObj.origem);
+                document.getElementById('ctx-remover-no').style.display = doAnalista ? '' : 'none';
+                document.getElementById('ctx-isolar-no').style.display = doAnalista ? 'none' : '';
                 calcularPosicaoSeguraMenu(document.getElementById('ctx-node-menu'), domX, domY, 'block');
                 return;
             }
@@ -1536,6 +1546,7 @@
                 const edgeObj = rawEdges.find(e => e.id === clickedEdgeId);
                 const rotulo = (edgeObj?.title || edgeObj?.label || 'Vínculo relacional').replace('Vínculo relacional: ', '');
                 document.getElementById('ctx-edge-input').value = rotulo;
+                document.getElementById('ctx-remover-edge').style.display = (edgeObj && edgeObj.origem) ? '' : 'none';
                 calcularPosicaoSeguraMenu(document.getElementById('ctx-edge-menu'), domX, domY, 'flex');
                 return;
             }
@@ -1553,6 +1564,94 @@
 
         function ctxCopiarDado() { if (!contextMenuNodeId) return; const n = nodeIndexMap.get(contextMenuNodeId); if (n) navigator.clipboard.writeText(n.valor || n.id); ocultarTodosMenusContexto(); }
         function ctxCentralizar() { if (contextMenuNodeId) network.focus(contextMenuNodeId, { scale: 1.15, animation: { duration: 350 } }); ocultarTodosMenusContexto(); }
+        function pedirRemocao(nodeIds, edgeIds) {
+            if (!(nodeIds && nodeIds.length) && !(edgeIds && edgeIds.length)) return;
+            sendValueToStreamlit({ tipo: "remove_request", nodeIds: nodeIds || [], edgeIds: edgeIds || [], ts: Date.now() });
+        }
+        function ctxRemoverNo() { const id = contextMenuNodeId; ocultarTodosMenusContexto(); if (id) pedirRemocao([id], []); }
+        function ctxIsolarNoOficial() {
+            const id = contextMenuNodeId; ocultarTodosMenusContexto();
+            if (id) sendValueToStreamlit({ tipo: "isolate_request", nodeId: id, ts: Date.now() });
+        }
+        function ctxRemoverEdge() { const id = contextMenuEdgeId; ocultarTodosMenusContexto(); if (id) pedirRemocao([], [id]); }
+        function ctxRemoverSelecao() { ocultarTodosMenusContexto(); pedirRemocao([...selectedNodesQueue], []); }
+
+        // Delete com seleção (ou com o nó inspecionado) pede a remoção; nunca enquanto se digita.
+        document.addEventListener('keydown', function(e) {
+            if (e.key !== 'Delete' || e.repeat) return;
+            const ativoEl = document.activeElement;
+            if (ativoEl && (ativoEl.tagName === 'INPUT' || ativoEl.tagName === 'TEXTAREA' || ativoEl.isContentEditable)) return;
+            const ids = (selecaoMultiplaDeliberada && selectedNodesQueue.length) ? [...selectedNodesQueue]
+                : (currentInspectedNodeId ? [currentInspectedNodeId] : []);
+            if (ids.length) { e.preventDefault(); pedirRemocao(ids, []); }
+        });
+
+        // ---------------------------------------------------------------- patches incrementais
+        // O Python responde às escritas com {add, update, remove} em vez de reenviar o payload
+        // inteiro (o que pesava em grafos grandes e refazia a vista).
+        function reconstruirAdjacencia() {
+            adjacencyMap = new Map(); adjacencySimples = new Map();
+            rawNodes.forEach(n => { adjacencyMap.set(n.id, []); adjacencySimples.set(n.id, []); });
+            rawEdges.forEach(e => {
+                const title = e.title ? e.title.replace('Vínculo relacional: ', '') : 'Conexão';
+                if (adjacencyMap.has(e.from)) adjacencyMap.get(e.from).push({ id: e.to, title });
+                if (adjacencyMap.has(e.to)) adjacencyMap.get(e.to).push({ id: e.from, title });
+                if (adjacencySimples.has(e.from)) adjacencySimples.get(e.from).push(e.to);
+                if (adjacencySimples.has(e.to)) adjacencySimples.get(e.to).push(e.from);
+            });
+        }
+
+        const posicoesRemovidas = new Map();
+        function aplicarPatchGrafo(p) {
+            if (!p || !network) return;
+            const rem = p.remove || {}, add = p.add || {}, upd = p.update || {};
+            const nosRem = new Set(rem.nodes || []);
+            const arestasRem = new Set(rem.edges || []);
+            rawEdges.forEach(e => { if (nosRem.has(e.from) || nosRem.has(e.to)) arestasRem.add(e.id); });
+            if (arestasRem.size) {
+                edgesDataSet.remove([...arestasRem].filter(id => edgesDataSet.get(id)));
+                rawEdges = rawEdges.filter(e => !arestasRem.has(e.id));
+                arestasRem.forEach(id => edgeOriginalStyleMap.delete(id));
+            }
+            if (nosRem.size) {
+                const pos = network.getPositions([...nosRem]);
+                Object.entries(pos).forEach(([id, p]) => posicoesRemovidas.set(id, p));
+                nodesDataSet.remove([...nosRem].filter(id => nodesDataSet.get(id)));
+                rawNodes = rawNodes.filter(n => !nosRem.has(n.id));
+                nosRem.forEach(id => nodeIndexMap.delete(id));
+                selectedNodesQueue = selectedNodesQueue.filter(id => !nosRem.has(id));
+                if (!selectedNodesQueue.length) selecaoMultiplaDeliberada = false;
+                if (currentInspectedNodeId && nosRem.has(currentInspectedNodeId)) closeDrawer();
+                atualizarBadgeFindPath();
+            }
+            const novosNos = (add.nodes || []).filter(n => !nodeIndexMap.has(n.id));
+            if (novosNos.length) {
+                novosNos.forEach(n => {                   // restaurado: volta para onde estava
+                    const p = posicoesRemovidas.get(n.id);
+                    if (p && n.x === undefined) { n.x = p.x; n.y = p.y; }
+                });
+                posicionarNosOrbitalmente(novosNos);
+                novosNos.forEach(n => { rawNodes.push(n); nodeIndexMap.set(n.id, n); });
+                nodesDataSet.add(novosNos);
+            }
+            (upd.nodes || []).forEach(n => { const o = nodeIndexMap.get(n.id); if (o) Object.assign(o, n); });
+            if ((upd.nodes || []).length) nodesDataSet.update(upd.nodes);
+            const novasArestas = (add.edges || []).filter(e => !edgeOriginalStyleMap.has(e.id) && nodeIndexMap.has(e.from) && nodeIndexMap.has(e.to));
+            if (novasArestas.length) {
+                rawEdges.push(...novasArestas);
+                const pares = new Set(novasArestas.map(e => [e.from, e.to].sort().join('__')));
+                const afetadas = rawEdges.filter(e => pares.has([e.from, e.to].sort().join('__')));
+                aplicarCurvaturaECoresArestas(afetadas);          // pares paralelos ficam curvos
+                novasArestas.forEach(e => edgeOriginalStyleMap.set(e.id, { colorObj: JSON.parse(JSON.stringify(e.color)), width: e.width }));
+                edgesDataSet.update(afetadas);
+            }
+            (upd.edges || []).forEach(e => { const o = rawEdges.find(x => x.id === e.id); if (o) Object.assign(o, e); });
+            if ((upd.edges || []).length) edgesDataSet.update(upd.edges);
+            reconstruirAdjacencia();
+            montarFiltrosTipo();
+            if (tiposOcultos.size) aplicarFiltroTipo();
+        }
+
         function ctxIsolar() { if (contextMenuNodeId) applyHighlight(contextMenuNodeId); ocultarTodosMenusContexto(); }
         function ctxAbrirDrawer() { if (contextMenuNodeId) { openInspector(contextMenuNodeId); applyHighlight(contextMenuNodeId); } ocultarTodosMenusContexto(); }
         function ctxEnrich() { if (contextMenuNodeId) { currentInspectedNodeId = contextMenuNodeId; dispararEnrich(); } ocultarTodosMenusContexto(); }
@@ -2183,6 +2282,8 @@
                 buscarEAplicarPayload(event.data.url);
             } else if (event.data.type === "streamlit:selection") {
                 aplicarSelecaoExterna(event.data.ids || []);
+            } else if (event.data.type === "lcfo:graph_patch") {
+                aplicarPatchGrafo(event.data.patch);
             }
         });
 

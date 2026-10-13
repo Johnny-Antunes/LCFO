@@ -340,41 +340,77 @@ def remover(id_sketch: str, node_ids: Iterable[str] = (), vinculo_ids: Iterable[
                 f"SELECT node_id FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NULL AND origem IN ({marc})",
                 (id_sketch, *origens))]
         ts = agora()
-        nos = 0
-        for i in range(0, len(node_ids), 500):
-            parte = node_ids[i:i + 500]
-            marc = ",".join("?" * len(parte))
-            nos += conn.execute(
-                f"""UPDATE sketch_entidades SET removido_em = ?, removido_por = ?, motivo_remocao = ?, lote_remocao = ?
-                    WHERE id_sketch = ? AND removido_em IS NULL AND node_id IN ({marc})""",
-                (ts, quem, motivo, lote, id_sketch, *parte)).rowcount
-            vinculo_ids += [r[0] for r in conn.execute(
-                f"""SELECT id FROM sketch_vinculos WHERE id_sketch = ? AND removido_em IS NULL
-                    AND (de_id IN ({marc}) OR para_id IN ({marc}))""", (id_sketch, *parte, *parte))]
-        vinculo_ids = list(dict.fromkeys(vinculo_ids))
-        vins = 0
-        for i in range(0, len(vinculo_ids), 500):
-            parte = vinculo_ids[i:i + 500]
-            marc = ",".join("?" * len(parte))
-            vins += conn.execute(
-                f"""UPDATE sketch_vinculos SET removido_em = ?, removido_por = ?, motivo_remocao = ?, lote_remocao = ?
-                    WHERE id_sketch = ? AND removido_em IS NULL AND id IN ({marc})""",
-                (ts, quem, motivo, lote, id_sketch, *parte)).rowcount
+        prev = _previa(conn, id_sketch, node_ids, vinculo_ids)
+        for coluna, tabela, ids in (("node_id", "sketch_entidades", prev["nos"]), ("id", "sketch_vinculos", prev["vinculos"])):
+            for i in range(0, len(ids), 500):
+                parte = ids[i:i + 500]
+                conn.execute(
+                    f"""UPDATE {tabela} SET removido_em = ?, removido_por = ?, motivo_remocao = ?, lote_remocao = ?
+                        WHERE id_sketch = ? AND removido_em IS NULL AND {coluna} IN ({",".join("?" * len(parte))})""",
+                    (ts, quem, motivo, lote, id_sketch, *parte))
+        nos, vins = len(prev["nos"]), len(prev["vinculos"])
         if nos or vins:
             registrar_evento(conn, id_sketch, "remover", "lote", lote,
-                             {"nos": _lista_curta(node_ids), "n_nos": nos, "n_vinculos": vins, "motivo": motivo}, quem)
-    return {"lote": lote if (nos or vins) else None, "nos": nos, "vinculos": vins}
+                             {"nos": _lista_curta(prev["nos"]), "n_nos": nos, "n_vinculos": vins, "motivo": motivo}, quem)
+    return {"lote": lote if (nos or vins) else None, "nos": nos, "vinculos": vins,
+            "ids_nos": prev["nos"], "ids_vinculos": prev["vinculos"]}
+
+
+def _previa(conn, id_sketch: str, node_ids: List[str], vinculo_ids: List[str]) -> Dict[str, List[str]]:
+    """O que sairia: entidades ATIVAS pedidas + vínculos pedidos + vínculos ligados a elas (cascata)."""
+    nos: List[str] = []
+    vins: List[str] = []
+    for i in range(0, len(node_ids), 500):
+        parte = node_ids[i:i + 500]
+        marc = ",".join("?" * len(parte))
+        nos += [r[0] for r in conn.execute(
+            f"SELECT node_id FROM sketch_entidades WHERE id_sketch = ? AND removido_em IS NULL AND node_id IN ({marc})",
+            (id_sketch, *parte))]
+    for i in range(0, len(nos), 500):
+        parte = nos[i:i + 500]
+        marc = ",".join("?" * len(parte))
+        vins += [r[0] for r in conn.execute(
+            f"""SELECT id FROM sketch_vinculos WHERE id_sketch = ? AND removido_em IS NULL
+                AND (de_id IN ({marc}) OR para_id IN ({marc}))""", (id_sketch, *parte, *parte))]
+    for i in range(0, len(vinculo_ids), 500):
+        parte = vinculo_ids[i:i + 500]
+        marc = ",".join("?" * len(parte))
+        vins += [r[0] for r in conn.execute(
+            f"SELECT id FROM sketch_vinculos WHERE id_sketch = ? AND removido_em IS NULL AND id IN ({marc})",
+            (id_sketch, *parte))]
+    return {"nos": nos, "vinculos": list(dict.fromkeys(vins))}
+
+
+def previa_remocao(id_sketch: str, node_ids: Iterable[str] = (), vinculo_ids: Iterable[str] = ()) -> Dict[str, List[str]]:
+    """
+    Para o diálogo ("1 nó e 3 vínculos serão removidos"). `oficiais_*` = o que foi pedido mas não
+    é do sketch (cluster da blacklist): não pode ser removido, só isolado/anotado.
+    """
+    node_ids, vinculo_ids = list(node_ids), list(vinculo_ids)
+    conn = database.get_db_connection()
+    try:
+        prev = _previa(conn, id_sketch, node_ids, vinculo_ids)
+    finally:
+        conn.close()
+    ativos_n, ativos_v = set(prev["nos"]), set(prev["vinculos"])
+    prev["oficiais_nos"] = [n for n in node_ids if n not in ativos_n]
+    prev["oficiais_vinculos"] = [v for v in vinculo_ids if v not in ativos_v]
+    return prev
 
 
 def restaurar(id_sketch: str, lote: str, quem: Optional[str] = None) -> Dict[str, int]:
     """Devolve o lote inteiro (nós, vínculos; as posições nunca saíram de sketch_posicoes)."""
     with transacao() as conn:
+        ids_nos = [r[0] for r in conn.execute(
+            "SELECT node_id FROM sketch_entidades WHERE id_sketch = ? AND lote_remocao = ?", (id_sketch, lote))]
+        ids_vins = [r[0] for r in conn.execute(
+            "SELECT id FROM sketch_vinculos WHERE id_sketch = ? AND lote_remocao = ?", (id_sketch, lote))]
         limpar = "removido_em = NULL, removido_por = NULL, motivo_remocao = NULL, lote_remocao = NULL"
         nos = conn.execute(f"UPDATE sketch_entidades SET {limpar} WHERE id_sketch = ? AND lote_remocao = ?", (id_sketch, lote)).rowcount
         vins = conn.execute(f"UPDATE sketch_vinculos SET {limpar} WHERE id_sketch = ? AND lote_remocao = ?", (id_sketch, lote)).rowcount
         if nos or vins:
             registrar_evento(conn, id_sketch, "restaurar", "lote", lote, {"n_nos": nos, "n_vinculos": vins}, quem)
-    return {"nos": nos, "vinculos": vins}
+    return {"nos": nos, "vinculos": vins, "ids_nos": ids_nos, "ids_vinculos": ids_vins}
 
 
 def listar_lixeira(id_sketch: str, limite: int = 100) -> List[Dict[str, Any]]:

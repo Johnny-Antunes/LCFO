@@ -176,3 +176,48 @@ async def test_add_pela_gaveta_foca_o_cpf_e_atualiza_a_lista(user: User) -> None
             col = "quando" if tab == "sketch_eventos" else "criado_em"
             con.execute(f"DELETE FROM {tab} WHERE id_sketch = ? AND {col} >= ?", (sk, inicio))
         con.commit(); con.close()
+
+
+# ------------------------------------------------------------------ item 4: remover, desfazer, lixeira
+def _limpar_rastro(sk: str, inicio: str) -> None:
+    con = sqlite3.connect(database.DB_PATH)
+    for tab in ("sketch_entidades", "sketch_vinculos", "sketch_eventos"):
+        col = "quando" if tab == "sketch_eventos" else "criado_em"
+        con.execute(f"DELETE FROM {tab} WHERE id_sketch = ? AND {col} >= ?", (sk, inicio))
+    con.commit(); con.close()
+
+
+async def test_remover_do_sketch_com_motivo_desfazer_e_lixeira(user: User, monkeypatch: pytest.MonkeyPatch) -> None:
+    patches = []
+    monkeypatch.setattr(GrafoBidirecionalNiceGUI, "enviar_patch", lambda self, p: patches.append(p))
+    await _abrir_primeira_mesa(user)
+    ctx = _ctx_da_sessao(user)
+    sk, inicio = ctx.st.sketch_ativo_id, sketch_repo.agora()
+    no = enrich_engine._montar_no_entidade("placa", "ZZZ9Z99", 1, DADOS.cluster_info[0]["hub_id"])
+    sketch_repo.adicionar(sk, [no])
+    try:
+        oficial = DADOS.cluster_info[0]["nodes"][0]
+        _enviar_do_iframe(user, _chave_do_grafo(user), {"tipo": "remove_request", "nodeIds": [oficial], "edgeIds": []})
+        await user.should_see("Use Isolar nó", retries=20)              # dado oficial: bloqueado
+        assert sketch_repo.listar_lixeira(sk) == []
+
+        _enviar_do_iframe(user, _chave_do_grafo(user), {"tipo": "remove_request", "nodeIds": [no["id"]], "edgeIds": []})
+        await user.should_see("Remover do sketch", retries=20)
+        await user.should_see("1 nó será removido")
+        await _clicar(user, [b for b in user.find(ui.button).elements if b.text == "Homônimo"])
+        await _clicar(user, [b for b in user.find(ui.button).elements if b.text == "Remover"])
+        await _esperar()
+        assert no["id"] not in sketch_repo.carregar_overlay(sk)["nodes"]
+        assert patches[-1] == {"remove": {"nodes": [no["id"]], "edges": []}}
+        lix = sketch_repo.listar_lixeira(sk)
+        assert lix[0]["motivo"] == "Homônimo" and lix[0]["n_nos"] == 1
+
+        await user.should_see("Desfazer", retries=20)
+        await _clicar(user, [b for b in user.find(ui.button).elements if b.text == "Desfazer"])
+        await _esperar()
+        assert no["id"] in sketch_repo.carregar_overlay(sk)["nodes"]
+        assert patches[-1]["add"]["nodes"][0]["id"] == no["id"]
+        assert [e["acao"] for e in sketch_repo.listar_eventos(sk)][:2] == ["restaurar", "remover"]
+    finally:
+        ctx.st.nos_enriquecidos.pop(sk, None)
+        _limpar_rastro(sk, inicio)

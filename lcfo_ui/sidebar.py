@@ -16,7 +16,7 @@ from lcfo_ui.config import (
     TEM_ENRICH_ENGINE, CORES_POR_TIPO, enriquecer_entidade_local, CORES_STATUS, LABELS_FILTRO_TIPO, CLASSE_MENU_PADRAO,
 )
 from lcfo_ui.servicos import carregar_sketch
-from lcfo_ui import overlay
+from lcfo_ui import lixeira, overlay
 from lcfo_ui.dados import DADOS
 from lcfo_dominio import tipos
 
@@ -191,8 +191,19 @@ def criar_sidebar(ctx: "Pagina") -> None:
                             on_click=lambda: (setattr(st, 'aba_painel_lateral', 'Add'), ctx.sidebar_container.refresh())
                         ).props('flat dense no-caps').classes(
                             f'flex-1 text-xs py-1 rounded-md font-medium transition-all '
-                            f'{"bg-[#26262B] text-white border border-[#3A3A40] shadow-xs" if not ativo_ent else "text-[#71717A] hover:text-white"}'
+                            f'{"bg-[#26262B] text-white border border-[#3A3A40] shadow-xs" if st.aba_painel_lateral == "Add" else "text-[#71717A] hover:text-white"}'
                         )
+                        if identificador_caso != "DESCOBERTA":
+                            n_lix = lixeira.contar_lotes(identificador_caso)
+                            ui.button(
+                                str(n_lix) if n_lix else "",
+                                icon='delete_outline',
+                                color=None,
+                                on_click=lambda: (setattr(st, 'aba_painel_lateral', 'Lixeira'), ctx.sidebar_container.refresh())
+                            ).props('flat dense no-caps').classes(
+                                f'shrink-0 text-xs py-1 px-2 rounded-md font-medium transition-all '
+                                f'{"bg-[#26262B] text-white border border-[#3A3A40] shadow-xs" if st.aba_painel_lateral == "Lixeira" else "text-[#71717A] hover:text-white"}'
+                            ).tooltip(f'Lixeira do sketch ({n_lix} remoção(ões))')
 
                     if st.aba_painel_lateral == "Entities":
                         todos_ids = list(dict.fromkeys(list(nos_base) + list(balde["nodes"].keys())))
@@ -302,6 +313,9 @@ def criar_sidebar(ctx: "Pagina") -> None:
                         ipt_busca_ent.on_value_change(lambda e: atualizar_lista_entidades(e.value or ""))
                         ref["lista"] = atualizar_lista_entidades
                         atualizar_lista_entidades()
+
+                    elif st.aba_painel_lateral == "Lixeira" and identificador_caso != "DESCOBERTA":
+                        lixeira.render_aba_lixeira(ctx, identificador_caso)
 
                     else:
                         with ui.column().classes('w-full gap-2 pt-1'):
