@@ -2515,15 +2515,18 @@
             const r = container.getBoundingClientRect();
             ultimoMouseCanvas = network.DOMtoCanvas({ x: e.clientX - r.left, y: e.clientY - r.top });
         });
-        document.addEventListener('paste', function(e) {
-            if (estaDigitando() || !network) return;
-            const texto = (e.clipboardData || window.clipboardData)?.getData('text') || '';
-            const linhas = texto.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-            if (!linhas.length) return;
-            e.preventDefault();
+        function tratarColagem(texto) {
+            if (!network) return false;
+            const linhas = String(texto || '').split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+            if (!linhas.length) return false;
             const r = container.getBoundingClientRect();
             const p = ultimoMouseCanvas || network.DOMtoCanvas({ x: r.width / 2, y: r.height / 2 });
             sendValueToStreamlit({ tipo: "paste_request", linhas: linhas.slice(0, 1000), x: p.x, y: p.y, ts: Date.now() });
+            return true;
+        }
+        document.addEventListener('paste', function(e) {
+            if (estaDigitando()) return;
+            if (tratarColagem((e.clipboardData || window.clipboardData)?.getData('text') || '')) e.preventDefault();
         });
 
         function ctxIsolar() { if (contextMenuNodeId) applyHighlight(contextMenuNodeId); ocultarTodosMenusContexto(); }
@@ -3201,6 +3204,8 @@
                 receberPosicoesSalvas(event.data);
             } else if (event.data.type === "lcfo:quick_add_result") {
                 receberResultadoQA(event.data);
+            } else if (event.data.type === "lcfo:colar") {           // Ctrl+V com o foco na página, fora do iframe
+                tratarColagem(event.data.texto);
             } else if (event.data.type === "lcfo:filtros_salvos") {
                 filtrosSalvos = event.data.filtros || []; montarFiltrosSalvos();
             } else if (event.data.type === "lcfo:focar") {           // menção clicada num parecer

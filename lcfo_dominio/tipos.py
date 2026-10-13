@@ -199,9 +199,17 @@ _ABREV_LOGRADOURO = {"R": "RUA", "AV": "AVENIDA", "AL": "ALAMEDA", "TRAV": "TRAV
 
 def _detectar_documento(t: str) -> int:
     """CPF ou CNPJ com dígitos verificadores válidos. Os dois vivem no tipo "cpf": a base grava
-    CNPJ na coluna cpf e os nós já existentes são CPF_<cnpj>; um tipo à parte duplicaria a identidade."""
+    CNPJ na coluna cpf e os nós já existentes são CPF_<cnpj>; um tipo à parte duplicaria a identidade.
+    CNPJ fica em 90 para empatar com Clínica: o analista escolhe (titular PJ da base ou clínica)."""
     d = _digitos(t)
-    return 95 if _SO_DOCUMENTO.match(t) and (cpf_valido(d) or cnpj_valido(d)) else 0
+    if not _SO_DOCUMENTO.match(t):
+        return 0
+    return 95 if cpf_valido(d) else (90 if cnpj_valido(d) else 0)
+
+
+def _detectar_clinica(t: str) -> int:
+    d = _digitos(t)
+    return 90 if _SO_DOCUMENTO.match(t) and cnpj_valido(d) else 0
 
 
 def _detectar_telefone(t: str) -> int:
@@ -292,7 +300,7 @@ registrar(TipoEntidade(
     chave="clinica", prefixo="CLI", rotulo="Clínica", cor=("#8A6D3B", "#B8935A"), icone="clinica",
     campos=(Campo("identificacao", "CNPJ, ou nome + município", True, primario=True), Campo("razao_social", "Razão social", True),
             Campo("telefone", "Telefone"), Campo("endereco_ref", "Referência de endereço")),
-    normalizar=normalizar_clinica, relacoes=("cliente", "localizada em")))
+    normalizar=normalizar_clinica, detectar=_detectar_clinica, relacoes=("cliente", "localizada em")))
 registrar(TipoEntidade(
     chave="pet", prefixo="PET", rotulo="Pet", cor=("#A84F7A", "#D6739F"), icone="pet",
     campos=(Campo("identificacao", "CPF do tutor + nome do pet", True, primario=True), Campo("especie", "Espécie"),

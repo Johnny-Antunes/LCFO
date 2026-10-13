@@ -827,6 +827,13 @@ def migrar_nos_extras(fazer_backup: bool = True) -> Dict[str, Any]:
         for chave in ("nodes", "edges"):
             if chave in d and not isinstance(d[chave], dict):
                 rel["ignorados"].append({"id_sketch": r["id_sketch"], "motivo": f"'{chave}' não é objeto"})
+        ids_nos = {n["id"] for n in nos}
+        for e in arestas:
+            soltas = [x for x in (e["from"], e["to"]) if x not in ids_nos]
+            if soltas:
+                rel.setdefault("avisos", []).append({"id_sketch": r["id_sketch"], "item": e["id"],
+                                                     "motivo": f"aresta ligada a nó fora do overlay ({', '.join(soltas)}): "
+                                                               "importada; só aparece se o nó existir no cluster"})
         lidos.append((r["id_sketch"], nos, arestas))
 
     if fazer_backup and any(nos or arestas for _, nos, arestas in lidos):

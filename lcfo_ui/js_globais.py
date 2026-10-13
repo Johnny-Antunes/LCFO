@@ -44,6 +44,23 @@ def instalar_ponte_grafo_global():
         if (window.__lcfoBridgeInstalado) return;
         window.__lcfoBridgeInstalado = true;
 
+        // Ctrl+V com o foco na página (fora do iframe do grafo e fora de campos de texto):
+        // repassa o texto ao grafo aberto, que abre a prévia de colar como se o foco estivesse nele.
+        document.addEventListener('paste', function(e) {
+            const a = document.activeElement;
+            if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
+            const texto = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+            if (!texto.trim()) return;
+            for (const chave in window.__lcfoGraphIframes) {
+                const el = resolverRegistro(window.__lcfoGraphIframes[chave]);
+                if (el && el.contentWindow && el.offsetParent !== null) {
+                    el.contentWindow.postMessage({ type: 'lcfo:colar', texto: texto }, '*');
+                    e.preventDefault();
+                    return;
+                }
+            }
+        });
+
         window.addEventListener('message', function(event) {
             if (!event.data || !event.data.isStreamlitMessage) return;
 

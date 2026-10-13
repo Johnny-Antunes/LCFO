@@ -33,6 +33,8 @@ try:
               f" · backup: {_rel['backup']} · itens ignorados: {len(_rel['ignorados'])}")
         for _i in _rel["ignorados"][:50]:
             print("   ignorado:", _i)
+        for _i in _rel.get("avisos", [])[:50]:
+            print("   aviso:", _i)
 except Exception as _e:  # o app sobe mesmo assim; o JSON antigo continua intacto
     print(f"[MIGRAÇÃO] não executada: {_e}")
 

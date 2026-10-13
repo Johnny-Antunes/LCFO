@@ -59,8 +59,9 @@ def test_telefone_placa_endereco_cnpj():
     assert tipos.detectar("abc-1d23")[0][:3] == ("placa", 90, "ABC1D23")
     end = tipos.detectar("Av. Paulista, 1000")[0]
     assert end.tipo == "endereco" and end.valor == "AVENIDA PAULISTA, 1000" and end.confianca == 60
-    cnpj = tipos.detectar("11.222.333/0001-81")[0]
-    assert cnpj.tipo == "cpf" and cnpj.valor == "11222333000181"     # mesmo tipo/coluna da base: CPF_<cnpj>
+    cnpj = {c.tipo: c for c in tipos.detectar("11.222.333/0001-81")}
+    assert cnpj["cpf"].valor == "11222333000181"                     # mesmo tipo/coluna da base: CPF_<cnpj>
+    assert cnpj["clinica"].confianca == cnpj["cpf"].confianca == 90   # empate: o analista escolhe
     assert tipos.detectar("texto qualquer") == []
 
 

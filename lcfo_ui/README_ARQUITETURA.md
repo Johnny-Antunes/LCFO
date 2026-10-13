@@ -40,6 +40,7 @@ inteira vive neste pacote, um assunto por arquivo.
 | `lcfo_dominio/icones.py` | Pictogramas SVG dos nós |
 | `lcfo_dominio/sketch_repo.py` | Tabelas do sketch (entidades, vínculos, posições, eventos, aliases): toda escrita em transação com evento; remoção lógica e lixeira; migração do antigo `nos_extras_json` |
 | `lcfo_ui/overlay.py` | Ponte da sessão com o `sketch_repo` (`st.nos_enriquecidos` é só cache) |
+| `lcfo_ui/busca_global.py` | Paleta Ctrl+J: busca global de casos, entidades e municípios (↑↓/Enter) |
 | `lcfo_dominio/schema.py` | DDL de todas as tabelas do domínio. Sem dependências: o `database` a chama no próprio import (nunca importar `sketch_repo`/`pivos` de dentro do `database`: import circular) |
 | `lcfo_dominio/fusao.py` | Fusão de entidades (prévia, desfazer, aliases) e sugestões de duplicatas |
 | `lcfo_dominio/pivos.py` | Catálogo de pivôs, execuções com log/proveniência, cache e receitas |
