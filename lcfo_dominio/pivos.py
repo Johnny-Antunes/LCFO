@@ -413,7 +413,7 @@ registrar(Pivo(
 # ------------------------------------------------------------------ pivô: deslocamentos
 def _exec_deslocamentos(ctx: Contexto, entradas: List[dict], p: dict) -> dict:
     import territorio_engine as te
-    nos, arestas = {}, {}
+    nos, arestas, avisos = {}, {}, []
     for i, e in enumerate(entradas):
         ctx.progresso(i, len(entradas), f"deslocamentos de {tipos.formatar_id(e['node_id'])}")
         df = _ocorrencias(ctx, e["tipo"], [tipos.valor_do_id(e["node_id"])], p.get("data_de"), p.get("data_ate"))
@@ -421,7 +421,10 @@ def _exec_deslocamentos(ctx: Contexto, entradas: List[dict], p: dict) -> dict:
             continue
         cods = [te.resolver_codigo_ibge(c, u) for c, u in zip(df["cidade"], df["uf"])]
         df = df.assign(cod_ibge=cods)
-        pares = te.detectar_deslocamentos_impossiveis(df, cods)
+        pares = te.detectar_deslocamentos_improvaveis(df, cods)
+        sem = te.contar_sem_coordenada(df, cods)
+        if sem:
+            avisos.append(f"{tipos.formatar_id(e['node_id'])}: {sem} acionamento(s) sem coordenada ficaram fora da verificação.")
         for par in pares:
             for oc in par["ocorrencias"]:
                 ctx.checar()
@@ -439,9 +442,9 @@ def _exec_deslocamentos(ctx: Contexto, entradas: List[dict], p: dict) -> dict:
                 arestas.setdefault(f"enr_{e['node_id']}__{na['id']}", _aresta(e["node_id"], na["id"], f"Acionou em {ra.data}"))
                 arestas.setdefault(f"enr_{e['node_id']}__{nb['id']}", _aresta(e["node_id"], nb["id"], f"Acionou em {rb.data}"))
                 arestas[f"enr_{na['id']}__{nb['id']}"] = _aresta(
-                    na["id"], nb["id"], f"Deslocamento impossível: {par['km']} km em {oc['dias']} dia(s)\n"
+                    na["id"], nb["id"], f"Deslocamento improvável: {par['km']} km em {oc['dias']} dia(s) (a base só tem a data, sem hora)\n"
                     f"{ra.cidade}/{ra.uf} → {rb.cidade}/{rb.uf}", 1, rotulo=f"{par['km']} km", situacao="hipotese")
-    return {"nos": list(nos.values()), "arestas": list(arestas.values()), "hubs": [], "truncado": False}
+    return {"nos": list(nos.values()), "arestas": list(arestas.values()), "hubs": [], "truncado": False, "avisos": avisos}
 
 
 def _estimar_deslocamentos(entradas: List[dict], p: dict) -> dict:
@@ -449,10 +452,10 @@ def _estimar_deslocamentos(entradas: List[dict], p: dict) -> dict:
 
 
 registrar(Pivo(
-    chave="deslocamentos", rotulo="Deslocamentos impossíveis", entrada=("placa", "telefone"), saidas=("assistencia",),
+    chave="deslocamentos", rotulo="Deslocamentos improváveis", entrada=("placa", "telefone"), saidas=("assistencia",),
     parametros=(Param("data_de", "De", "data"), Param("data_ate", "Até", "data")),
     custo="medio", executar=_exec_deslocamentos, estimar=_estimar_deslocamentos,
-    descricao="Mesma placa/telefone em municípios distantes em pouco tempo: vínculos hipótese entre as assistências."))
+    descricao="Mesma placa/telefone em municípios distantes em pouco tempo (só datas, sem hora): vínculos hipótese entre as assistências."))
 
 
 # ------------------------------------------------------------------ executor, log e cache

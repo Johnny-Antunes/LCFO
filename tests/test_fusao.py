@@ -107,3 +107,26 @@ def test_sugestoes_de_duplicatas_nunca_fundem_sozinhas(sk):
     fusao.descartar_sugestao(sk, P, A1)
     assert (P, A1) not in {(s["a"], s["b"]) for s in fusao.sugerir_duplicatas(sk, ids, descartados=fusao.pares_descartados(sk))}
     assert repo.contar_entidades(sk) == 5                                                    # nada foi fundido
+
+
+def test_desfazer_fora_de_ordem_e_bloqueado(sk):
+    """B em A, depois A em C: desfazer a primeira antes da segunda deixaria duplicatas."""
+    c3 = repo.criar_entidade(sk, "placa", "ABC1D33")
+    f1 = fusao.fundir(sk, P, [A1])
+    f2 = fusao.fundir(sk, c3, [P])
+    with pytest.raises(fusao.ErroFusao, match="mais recente primeiro") as e:
+        fusao.desfazer_fusao(sk, f1["lote"])
+    assert e.value.sugestao == "ordem"
+    antes = repo.carregar_overlay(sk)
+    fusao.desfazer_fusao(sk, f2["lote"])                     # a mais recente primeiro
+    fusao.desfazer_fusao(sk, f1["lote"])                     # agora a primeira pode
+    nos = repo.carregar_overlay(sk)["nodes"]
+    assert {P, A1, c3} <= set(nos) and antes != repo.carregar_overlay(sk)
+
+
+def test_nota_depois_da_fusao_nao_impede_desfazer(sk):
+    f = fusao.fundir(sk, P, [A1])
+    repo.anotar(sk, P, nota="conferido")
+    repo.salvar_posicoes(sk, "organico", {P: {"x": 1, "y": 2}})
+    fusao.desfazer_fusao(sk, f["lote"])
+    assert A1 in repo.carregar_overlay(sk)["nodes"]

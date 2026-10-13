@@ -107,7 +107,7 @@ def test_caso_mes_a_mes_acumulado():
     assert santos["n"] == [0, 1, 0] and santos["v"] == [0, 1, 1]  # aparece em agosto (rota de expansão)
 
 
-def test_deslocamento_impossivel():
+def test_deslocamento_improvavel():
     fortaleza = te.resolver_codigo_ibge("Fortaleza", "CE")
     df = _df_caso([
         ("2026-09-03", "SANTO ANDRE", "SP", "ABC1D23", ""),      # mesma placa, mesmo dia, ~2.400 km
@@ -132,3 +132,14 @@ def test_caso_sem_datas_continua_funcionando():
     import pandas as pd
     p = te.montar_payload_mapa_caso(pd.DataFrame({"cidade": ["SANTO ANDRE"] * 3, "uf": ["SP"] * 3}))
     assert p["meses"] == ["caso"] and p["municipios"]["3547809"]["v"] == [3] and p["deslocamentos"] == []
+
+
+
+def test_sem_coordenada_vira_aviso_e_nao_nenhum_deslocamento():
+    df = _df_caso([
+        ("2026-09-03", "CIDADE QUE NAO EXISTE", "SP", "ABC1D23", ""),
+        ("2026-09-03", "FORTALEZA", "CE", "ABC1D23", ""),
+    ])
+    p = te.montar_payload_mapa_caso(df)
+    assert p["deslocamentos"] == [] and p["deslocamentos_sem_coordenada"] == 1     # não verificado, não "nenhum"
+    assert te.detectar_deslocamentos_impossiveis is te.detectar_deslocamentos_improvaveis   # nome antigo segue valendo

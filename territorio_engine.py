@@ -212,9 +212,10 @@ def resumo_do_mes(dados: Dict[str, Any], i_mes: int) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------- mapa do caso
-# Deslocamento impossível: a base só tem a DATA de cada assistência (sem hora), então a
-# janela é em dias. Mesmo dia em cidades a >= KM_MESMO_DIA, ou até JANELA_DIAS depois a
-# >= KM_JANELA, é fisicamente implausível para a mesma placa / o mesmo telefone.
+# Deslocamento IMPROVÁVEL (não "impossível": a base só tem a DATA de cada assistência, sem
+# hora, e 300 km no mesmo dia podem ser percorridos). A janela é em dias: mesmo dia em cidades
+# a >= KM_MESMO_DIA, ou até JANELA_DIAS depois a >= KM_JANELA, é improvável para a mesma placa /
+# o mesmo telefone — indício para checar, não prova.
 JANELA_DIAS = 1
 KM_MESMO_DIA = 300
 KM_JANELA = 600
@@ -239,7 +240,19 @@ def _coord_municipio(cod: str):
     return (lat, lon) if lat is not None and lon is not None else None
 
 
-def detectar_deslocamentos_impossiveis(df: pd.DataFrame, codigos: List[Optional[str]], janela_dias: int = JANELA_DIAS,
+def contar_sem_coordenada(df: pd.DataFrame, codigos: List[Optional[str]]) -> int:
+    """Linhas com placa/telefone que ficaram FORA da verificação de deslocamento (município sem
+    código IBGE ou sem coordenada). Sem isso, "nenhum deslocamento" escondia o que não foi checado."""
+    if df is None or df.empty:
+        return 0
+    tem_id = pd.Series(False, index=df.index)
+    for col in ("placa", "telefone"):
+        if col in df.columns:
+            tem_id |= df[col].astype(str).str.strip().replace({"nan": "", "None": ""}).ne("")
+    return sum(1 for t, cod in zip(tem_id, codigos) if t and (cod is None or _coord_municipio(cod) is None))
+
+
+def detectar_deslocamentos_improvaveis(df: pd.DataFrame, codigos: List[Optional[str]], janela_dias: int = JANELA_DIAS,
                                        km_mesmo_dia: float = KM_MESMO_DIA, km_janela: float = KM_JANELA) -> List[Dict[str, Any]]:
     """
     Mesma placa ou mesmo telefone acionado em municípios distantes num intervalo curto.
@@ -295,17 +308,22 @@ def detectar_deslocamentos_impossiveis(df: pd.DataFrame, codigos: List[Optional[
     return saida
 
 
+# nome antigo, mantido para scripts que ainda o importam
+detectar_deslocamentos_impossiveis = detectar_deslocamentos_improvaveis
+
+
 def montar_payload_mapa_caso(df_dados: pd.DataFrame) -> Dict[str, Any]:
     """
     Mapa da mesa: acionamentos do caso por município, mês a mês.
       v[i] = acumulado até o mês i (o mapa "cresce" ao reproduzir a linha do tempo);
       n[i] = acionamentos no mês i (o mapa destaca quem esteve ativo no mês).
-    Sem datas válidas, um único "mês" (total). Inclui os deslocamentos impossíveis
+    Sem datas válidas, um único "mês" (total). Inclui os deslocamentos improváveis
     (mesma placa/telefone em municípios distantes em pouco tempo), com o mês em que ocorrem.
     """
     municipios: Dict[str, Dict[str, Any]] = {}
     auditoria: List[Dict[str, Any]] = []
     deslocamentos: List[Dict[str, Any]] = []
+    sem_coordenada = 0
     meses = ["caso"]
     if df_dados is not None and not df_dados.empty and {"cidade", "uf"} <= set(df_dados.columns):
         codigos = [resolver_codigo_ibge(c, u) for c, u in zip(df_dados["cidade"], df_dados["uf"])]
@@ -330,7 +348,8 @@ def montar_payload_mapa_caso(df_dados: pd.DataFrame) -> Dict[str, Any]:
                 v.append(acc)
             reg.update({"v": v, "a": [0] * n_mes, "m": [None] * n_mes, "r": [None] * n_mes})
         auditoria = [{"cidade": c, "uf": u, "total": n} for (c, u), n in sorted(sem_cod.items(), key=lambda x: -x[1])]
-        for par in detectar_deslocamentos_impossiveis(df_dados, codigos):
+        sem_coordenada = contar_sem_coordenada(df_dados, codigos)
+        for par in detectar_deslocamentos_improvaveis(df_dados, codigos):
             ult = max(o["data_para"][:7] for o in par["ocorrencias"])
             primeiro = min(o["data_para"][:7] for o in par["ocorrencias"])
             par["mes"] = idx_mes.get(primeiro, 0)
@@ -339,7 +358,7 @@ def montar_payload_mapa_caso(df_dados: pd.DataFrame) -> Dict[str, Any]:
     total = sum(a["total"] for a in auditoria) + sum(d["v"][-1] for d in municipios.values())
     return {"modo": "caso", "meses": meses, "mes_inicial": 0, "municipios": municipios,
             "alertas": [{"bit": b, "rotulo": r} for b, r in ALERTAS], "auditoria": auditoria,
-            "deslocamentos": deslocamentos,
+            "deslocamentos": deslocamentos, "deslocamentos_sem_coordenada": sem_coordenada,
             "criterio_deslocamento": {"janela_dias": JANELA_DIAS, "km_mesmo_dia": KM_MESMO_DIA, "km_janela": KM_JANELA},
             "pct_mapeado": (1 - sum(a["total"] for a in auditoria) / total) if total else 1.0,
             "fonte": FONTE_MALHA}

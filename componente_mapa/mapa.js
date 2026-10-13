@@ -43,7 +43,7 @@ const DICAS_CAMADA = {
   mancha: 'Polígonos dos municípios coloridos pelo volume ou taxa',
   circulos: 'Círculos proporcionais aos acionamentos acumulados, com o nome do município',
   anel: 'Destaca quem esteve ativo no mês — só ao reproduzir ou parar num mês (some na visão consolidada)',
-  arcos: 'Deslocamentos impossíveis: mesma placa ou telefone em municípios distantes em pouco tempo',
+  arcos: 'Deslocamentos improváveis: mesma placa ou telefone em municípios distantes em pouco tempo (a base só tem datas)',
 };
 const METRICAS = { alerta: 'Alerta', volume: 'Volume', desvio: 'Desvio', taxa: 'Taxa /10 mil' };
 const CAMERA_MS = 480, ARRASTE_MIN = 5, PASSO_ZOOM = 1.55, PLAY_MS = 1100;
@@ -513,7 +513,7 @@ function desenharBase() {
 }
 
 /**
- * Mapa do caso: arcos de deslocamento impossível (mesma placa/telefone em municípios distantes em
+ * Mapa do caso: arcos de deslocamento improvável (mesma placa/telefone em municípios distantes em
  * pouco tempo) e círculos proporcionais ao volume acumulado até o mês. O círculo tem tamanho de TELA
  * (não encolhe no zoom) e quem esteve ativo no mês ganha um anel laranja — ao reproduzir a linha do
  * tempo o perito vê onde a célula começou e para onde migrou.
@@ -587,7 +587,7 @@ function consolidado() {
 const camada = nome => !!S.camadas[nome];
 const anelVisivel = () => camada('anel') && !consolidado();
 
-/** Deslocamentos impossíveis já ocorridos até o mês da linha do tempo. */
+/** Deslocamentos improváveis já ocorridos até o mês da linha do tempo. */
 function deslocamentosAteMes() {
   return (S.payload.deslocamentos || []).filter(d => (d.mes ?? 0) <= S.mes);
 }
@@ -849,7 +849,9 @@ function montarLegenda(caso) {
     extra.innerHTML = (circ ? `<span><i class="leg-circulo"></i>círculo = acionamentos acumulados</span>` : '')
       + (anelVisivel() ? `<span><i class="leg-anel"></i>${circ ? 'anel' : 'contorno laranja'} = ativo no mês</span>` : '')
       + (camada('arcos') ? `<span title="Mesma placa ou telefone em municípios a ≥ ${crit.km_mesmo_dia || 300} km no mesmo dia, ou ≥ ${crit.km_janela || 600} km em até ${crit.janela_dias ?? 1} dia(s). A base só tem datas, sem hora.">`
-        + `<i class="leg-arco"></i>${n ? `${n} deslocamento${n > 1 ? 's' : ''} impossíve${n > 1 ? 'is' : 'l'}` : 'nenhum deslocamento impossível'}</span>` : '');
+        + `<i class="leg-arco"></i>${n ? `${n} deslocamento${n > 1 ? 's' : ''} improváve${n > 1 ? 'is' : 'l'}` : 'nenhum deslocamento improvável'}`
+        + (S.payload.deslocamentos_sem_coordenada ? ` · ${S.payload.deslocamentos_sem_coordenada} acionamento(s) sem coordenada não verificados` : '')
+        + `</span>` : '');
     if (extra.innerHTML) leg.appendChild(extra);
   }
   const rod = document.createElement('div'); rod.className = 'legenda-rodape';

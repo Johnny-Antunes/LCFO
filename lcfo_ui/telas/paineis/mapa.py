@@ -87,12 +87,17 @@ def render(m: ContextoMesa, lado: str) -> None:
                 ui.label(str(d["v"][-1])).classes('text-xs font-bold text-gray-300 shrink-0')
                 ui.label(f"{d['v'][-1] / total * 100:.0f}%").classes('text-[10px] text-[#71717A] w-8 text-right shrink-0')
         desl = payload.get("deslocamentos") or []
+        sem_coord = payload.get("deslocamentos_sem_coordenada") or 0
+        if sem_coord:
+            ui.label(f"{sem_coord} acionamento(s) sem coordenada ficaram fora da verificação de deslocamento.").classes(
+                'text-[10px] text-[#C9A66B] mt-3')
         if desl:
             crit = payload.get("criterio_deslocamento", {})
-            ui.label(f"Deslocamentos impossíveis ({len(desl)})").classes(
+            ui.label(f"Deslocamentos improváveis ({len(desl)})").classes(
                 'text-[10px] font-semibold text-[#C0625F] uppercase tracking-wider mt-3').tooltip(
                 f"Mesma placa ou telefone em municípios a ≥ {crit.get('km_mesmo_dia', 300)} km no mesmo dia, "
-                f"ou ≥ {crit.get('km_janela', 600)} km em até {crit.get('janela_dias', 1)} dia(s). A base só tem datas, sem hora.")
+                f"ou ≥ {crit.get('km_janela', 600)} km em até {crit.get('janela_dias', 1)} dia(s). A base só tem datas, sem hora: "
+                f"é indício para checar, não prova.")
             for par in desl[:30]:
                 de, para = ibge.get(par["de"], {}), ibge.get(par["para"], {})
                 with ui.column().classes(

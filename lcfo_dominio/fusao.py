@@ -215,6 +215,37 @@ def eh_lote_de_fusao(motivo: str) -> bool:
     return bool(motivo) and motivo.startswith(PREFIXO_MOTIVO)
 
 
+# Ações que não mexem no que a fusão criou/absorveu (não impedem desfazer fora de ordem).
+_ACOES_INOFENSIVAS = {"posicoes", "fixar", "soltar", "rotulos_flags", "salvar_filtro", "remover_filtro", "descartar_duplicata",
+                      "refazer_layout"}
+
+
+def _checar_ordem(conn, id_sketch: str, lote: str, d: Dict[str, Any]) -> None:
+    """
+    Desfazer uma fusão depois que o resultado dela foi usado por outra escrita (outra fusão, uma
+    remoção, campos editados...) deixaria duplicatas sem erro: ex. B fundido em A e depois A em C —
+    desfazer a primeira devolveria B com o vínculo original enquanto C fica com o derivado dele.
+    Bloqueia e pede para desfazer a mais recente antes.
+    """
+    ev_id = conn.execute("""SELECT id FROM sketch_eventos WHERE id_sketch = ? AND acao = 'fusao' AND detalhe_json LIKE ?
+                            ORDER BY id DESC LIMIT 1""", (id_sketch, f'%"lote": "{lote}"%')).fetchone()[0]
+    sensiveis = {d["prioritaria"], *d.get("absorvidas", []), *d.get("vinculos_criados", [])}
+    posteriores = conn.execute("SELECT acao, alvo_id, detalhe_json, quando FROM sketch_eventos WHERE id_sketch = ? AND id > ? ORDER BY id",
+                               (id_sketch, ev_id)).fetchall()
+    desfeitas = {json.loads(r[2] or "{}").get("lote") for r in posteriores if r[0] == "desfazer_fusao"}
+    for acao, alvo, det, quando in posteriores:
+        info = json.loads(det or "{}")
+        if acao in _ACOES_INOFENSIVAS or acao == "desfazer_fusao":
+            continue
+        if acao == "fusao" and info.get("lote") in desfeitas:
+            continue                                      # fusão posterior já desfeita: não atrapalha
+        if acao in ("anotar", "atualizar_entidade") and "campos" not in info:
+            continue                                      # nota/aparência não conflitam
+        if alvo in sensiveis or any(s in (det or "") for s in sensiveis):
+            raise ErroFusao(f"Desfaça a fusão mais recente primeiro: o resultado desta fusão foi alterado depois "
+                            f"({acao} em {quando[:16].replace('T', ' ')}).", sugestao="ordem")
+
+
 def desfazer_fusao(id_sketch: str, lote: str, quem: Optional[str] = None) -> Dict[str, Any]:
     """Absorvidas e vínculos originais voltam; os criados pela fusão saem; campos e aliases revertem."""
     quem = quem if quem is not None else repo.usuario_atual()
@@ -224,6 +255,7 @@ def desfazer_fusao(id_sketch: str, lote: str, quem: Optional[str] = None) -> Dic
         if ev is None:
             raise ErroFusao("Fusão não encontrada.")
         d = json.loads(ev[0])
+        _checar_ordem(conn, id_sketch, lote, d)
         ts = repo.agora()
         criados = [r[0] for r in conn.execute("SELECT id FROM sketch_vinculos WHERE id_sketch = ? AND lote_fusao = ? AND removido_em IS NULL",
                                               (id_sketch, lote))]

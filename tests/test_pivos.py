@@ -95,13 +95,13 @@ def test_cancelar_interrompe_sem_gravar(base):
     assert pivos.obter_execucao(r["id"])["estado"] == "cancelada"
 
 
-def test_acionamentos_e_deslocamento_impossivel(base):
+def test_acionamentos_e_deslocamento_improvavel(base):
     r = pivos.executar(base, "acionamentos", [_ent(f"CPF_{A}", "cpf")])
     nos = repo.carregar_overlay(base)["nodes"]
     assert {"ASS_AS1", "ASS_AS2"} <= set(nos) and nos["ASS_AS1"]["tipo"] == "assistencia"
     res, _ = pivos.calcular("deslocamentos", [_ent(f"TEL_{T}", "telefone")])
     hip = [e for e in res["arestas"] if e.get("situacao") == "hipotese"]
-    assert hip and "Deslocamento impossível" in hip[0]["title"]
+    assert hip and "Deslocamento improvável" in hip[0]["title"] and "sem hora" in hip[0]["title"]
     pivos.executar(base, "deslocamentos", [_ent(f"TEL_{T}", "telefone")])
     assert any(e["situacao"] == "hipotese" for e in repo.carregar_overlay(base)["edges"].values())
 
