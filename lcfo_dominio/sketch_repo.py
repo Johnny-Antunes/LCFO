@@ -578,6 +578,52 @@ def detalhes(id_sketch: str, node_id: str) -> Dict[str, Any]:
             "nota_por": dict(ultima_nota) if ultima_nota else None}
 
 
+# ------------------------------------------------------------------ filtros por regra (item 12)
+OPERADORES = {"texto": ("é", "não é", "contém", "começa com", "vazio", "preenchido"),
+              "numero": ("=", "≠", ">", "≥", "<", "≤", "entre"),
+              "data": ("antes", "depois", "entre"),
+              "lista": ("é um de",)}
+
+
+def validar_filtro(filtro: dict) -> dict:
+    """{combinacao: todas|qualquer, modo: ocultar|destacar, regras: [{campo, operador, valor}]}."""
+    regras = []
+    for r in (filtro or {}).get("regras") or []:
+        if isinstance(r, dict) and r.get("campo") and r.get("operador") in {o for ops in OPERADORES.values() for o in ops}:
+            regras.append({"campo": str(r["campo"])[:40], "operador": r["operador"], "valor": r.get("valor")})
+    return {"combinacao": "qualquer" if (filtro or {}).get("combinacao") == "qualquer" else "todas",
+            "modo": "destacar" if (filtro or {}).get("modo") == "destacar" else "ocultar", "regras": regras}
+
+
+def salvar_filtro(id_sketch: str, nome: str, filtro: dict, quem: Optional[str] = None) -> str:
+    f = validar_filtro(filtro)
+    if not f["regras"]:
+        raise ValueError("o filtro não tem nenhuma regra válida")
+    fid = f"flt_{uuid.uuid4().hex[:10]}"
+    quem = quem if quem is not None else usuario_atual()
+    with transacao() as conn:
+        conn.execute("INSERT INTO sketch_filtros (id, id_sketch, nome, regras_json, criado_em, criado_por) VALUES (?,?,?,?,?,?)",
+                     (fid, id_sketch, (nome or "Filtro").strip()[:60], json.dumps(f, ensure_ascii=False), agora(), quem))
+        registrar_evento(conn, id_sketch, "salvar_filtro", "filtro", fid, {"nome": nome}, quem)
+    return fid
+
+
+def listar_filtros(id_sketch: str) -> List[Dict[str, Any]]:
+    conn = database.get_db_connection()
+    try:
+        return [{"id": r["id"], "nome": r["nome"], "filtro": json.loads(r["regras_json"])} for r in conn.execute(
+            "SELECT * FROM sketch_filtros WHERE id_sketch = ? ORDER BY criado_em", (id_sketch,))]
+    finally:
+        conn.close()
+
+
+def remover_filtro(id_sketch: str, id_filtro: str, quem: Optional[str] = None) -> None:
+    """Filtro salvo é só uma preferência de visualização: sai de verdade (fica o evento)."""
+    with transacao() as conn:
+        conn.execute("DELETE FROM sketch_filtros WHERE id = ? AND id_sketch = ?", (id_filtro, id_sketch))
+        registrar_evento(conn, id_sketch, "remover_filtro", "filtro", id_filtro, {}, quem)
+
+
 def rotulos_flags(id_sketch: str) -> Dict[str, str]:
     conn = database.get_db_connection()
     try:

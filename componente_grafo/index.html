@@ -412,6 +412,28 @@
         .path-modos button.ativo { border-color: var(--primary); color: var(--primary); background: rgba(255,115,0,.12); }
         .path-nav { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: var(--text-muted); margin: 2px 0 4px; }
         .path-nav button { background: none; border: 0; color: var(--text); cursor: pointer; font-size: 13px; }
+        /* Filtros por regra (item 12) */
+        #filter-popover { width: 320px !important; max-height: calc(100vh - var(--seguro-topo) - 90px); overflow-y: auto; }
+        .regra-linha { display: grid; grid-template-columns: 1fr 78px 18px; gap: 4px; margin-top: 4px; align-items: center; }
+        .regra-linha select, .regra-linha input, .regras-barra select, .regras-barra input {
+            background: var(--surface); border: 1px solid var(--border); color: var(--text); border-radius: 5px; font-size: 10px; padding: 3px 4px;
+            min-width: 0; color-scheme: dark; }
+        .regra-valor { grid-column: 1 / 3; display: flex; gap: 4px; }
+        .regra-valor > * { flex: 1; }
+        .regra-valor select[multiple] { height: 54px; }
+        .regra-remover { background: none; border: 0; color: var(--text-muted); cursor: pointer; font-size: 13px; }
+        .regras-barra { display: flex; gap: 4px; align-items: center; margin-top: 6px; flex-wrap: wrap; }
+        .regras-barra button { font-size: 10px; border: 1px solid var(--border); background: none; color: var(--text-muted); border-radius: 5px; padding: 3px 7px; cursor: pointer; }
+        .regras-barra button.ativo { border-color: var(--primary); color: var(--primary); background: rgba(255,115,0,.12); }
+        .contador-filtro { font-size: 10px; color: var(--text-muted); margin-top: 6px; }
+        .filtros-salvos .item { display: flex; align-items: center; gap: 6px; font-size: 11px; padding: 3px 4px; border-radius: 4px; cursor: pointer; color: var(--text); }
+        .filtros-salvos .item:hover { background: rgba(255,255,255,0.06); }
+        .filtros-salvos .item button { margin-left: auto; background: none; border: 0; color: var(--text-muted); cursor: pointer; }
+        .chips-filtro { position: absolute; z-index: 29; left: 50%; transform: translateX(-50%); top: calc(var(--seguro-topo) + 14px);
+            display: none; gap: 4px; flex-wrap: wrap; justify-content: center; max-width: 60%; }
+        .chips-filtro span { background: var(--card-glass); border: 1px solid var(--primary); color: var(--text); border-radius: 999px;
+            padding: 2px 4px 2px 9px; font-size: 10px; display: inline-flex; align-items: center; gap: 4px; backdrop-filter: blur(12px); }
+        .chips-filtro button { background: none; border: 0; color: var(--text-muted); cursor: pointer; font-size: 12px; }
         .ctx-subtitulo { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); padding: 4px 10px 2px; }
         .ctx-item .ctx-param { margin-left: auto; color: var(--text-muted); display: inline-flex; }
         .filtro-exec { position: absolute; z-index: 30; left: 50%; transform: translateX(-50%); top: calc(var(--seguro-topo) + 14px);
@@ -530,7 +552,26 @@
         <div class="filter-popover-title">Filtros de Entidade</div>
         <!-- Montado a partir de payload.tipos (registro de tipos no Python): tipo novo aparece sozinho. -->
         <div id="filtros-tipo"></div>
+        <!-- Regras combináveis (campo, operador, valor), avaliadas aqui mesmo, sem ida ao servidor. -->
+        <div class="filter-popover-title" style="margin-top:8px;">Regras</div>
+        <div id="regras-filtro"></div>
+        <div class="regras-barra">
+            <button onclick="adicionarRegra()">+ regra</button>
+            <button id="comb-todas" class="ativo" onclick="definirCombinacao('todas')" title="Todas as regras (E)">Todas</button>
+            <button id="comb-qualquer" onclick="definirCombinacao('qualquer')" title="Qualquer regra (OU)">Qualquer</button>
+            <button id="modo-ocultar" class="ativo" onclick="definirModoFiltro('ocultar')">Ocultar o resto</button>
+            <button id="modo-destacar" onclick="definirModoFiltro('destacar')">Destacar</button>
+        </div>
+        <div class="contador-filtro" id="contador-filtro"></div>
+        <div class="regras-barra">
+            <input id="nome-filtro" placeholder="Nome do filtro" style="flex:1;" />
+            <button onclick="salvarFiltroAtual()">Salvar</button>
+            <button onclick="limparRegras()">Limpar</button>
+        </div>
+        <div class="filter-popover-title" style="margin-top:8px;">Filtros salvos</div>
+        <div id="filtros-salvos" class="filtros-salvos"></div>
     </div>
+    <div id="chips-filtro" class="chips-filtro"></div>
 
     <div class="left-rail">
         <button class="rail-btn" onclick="limparSelecaoMultipla()" data-tip="Limpar Seleção">
@@ -1356,9 +1397,203 @@
             document.querySelectorAll('#filtros-tipo input[data-tipo]').forEach(cb => {
                 if (cb.checked) tiposOcultos.delete(cb.dataset.tipo); else tiposOcultos.add(cb.dataset.tipo);
             });
+            aplicarFiltros();
+        }
+
+        // ---------------------------------------------------------------- filtros por regra (item 12)
+        let camposFiltraveis = [], operadoresFiltro = {}, filtrosSalvos = [];
+        let filtroRegras = { combinacao: 'todas', modo: 'ocultar', regras: [] };
+        let timerFiltro = null, metricasNo = null;
+
+        function campoDef(c) { return camposFiltraveis.find(x => x.campo === c) || { campo: c, tipo: 'texto', rotulo: c }; }
+
+        /** Métricas por nó vindas das arestas (grau, vínculos, ocorrências, primeira/última data). */
+        function calcularMetricas() {
+            const m = new Map();
+            rawNodes.forEach(n => m.set(n.id, { grau: new Set(), vinculos: 0, ocorrencias: 0, primeira: null, ultima: null }));
+            rawEdges.forEach(e => {
+                [[e.from, e.to], [e.to, e.from]].forEach(([a, b]) => {
+                    const x = m.get(a); if (!x) return;
+                    x.grau.add(b); x.vinculos += 1; x.ocorrencias += (e.ocorrencias || 1);
+                    (e.datas || []).forEach(d => { if (!x.primeira || d < x.primeira) x.primeira = d; if (!x.ultima || d > x.ultima) x.ultima = d; });
+                });
+            });
+            return m;
+        }
+
+        function valorCampo(n, campo) {
+            const mt = metricasNo.get(n.id) || {};
+            switch (campo) {
+                case 'tipo': return n.tipo || '';
+                case 'rotulo': return n.label || '';
+                case 'origem': return n.origem || 'oficial';
+                case 'flag': return n.flag || '';
+                case 'grau': return mt.grau ? mt.grau.size : (n.degree || 0);
+                case 'vinculos': return mt.vinculos || 0;
+                case 'intermediacao': return n.betweenness || 0;
+                case 'comunidade': return n.community ?? 0;
+                case 'ocorrencias': return mt.ocorrencias || 0;
+                case 'primeira_data': return mt.primeira || '';
+                case 'ultima_data': return mt.ultima || '';
+                case 'execucao': return n.id_execucao || '';
+                default: return n[campo] ?? '';
+            }
+        }
+
+        const semAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
+        function avaliar(n, r) {
+            const v = valorCampo(n, r.campo), alvo = r.valor;
+            switch (r.operador) {
+                case 'é': return semAcento(v) === semAcento(alvo);
+                case 'não é': return semAcento(v) !== semAcento(alvo);
+                case 'contém': return semAcento(v).includes(semAcento(alvo));
+                case 'começa com': return semAcento(v).startsWith(semAcento(alvo));
+                case 'vazio': return v === '' || v === null || v === undefined;
+                case 'preenchido': return !(v === '' || v === null || v === undefined);
+                case '=': return Number(v) === Number(alvo);
+                case '≠': return Number(v) !== Number(alvo);
+                case '>': return Number(v) > Number(alvo);
+                case '≥': return Number(v) >= Number(alvo);
+                case '<': return Number(v) < Number(alvo);
+                case '≤': return Number(v) <= Number(alvo);
+                case 'entre': {
+                    const [a, b] = Array.isArray(alvo) ? alvo : [];
+                    if (campoDef(r.campo).tipo === 'data') return !!v && (!a || v >= a) && (!b || v <= b);
+                    return (a === '' || a === undefined || Number(v) >= Number(a)) && (b === '' || b === undefined || Number(v) <= Number(b));
+                }
+                case 'antes': return !!v && !!alvo && v < alvo;
+                case 'depois': return !!v && !!alvo && v > alvo;
+                case 'é um de': return Array.isArray(alvo) && alvo.length ? alvo.includes(v) : true;
+            }
+            return true;
+        }
+
+        function regraCompleta(r) {
+            if (['vazio', 'preenchido'].includes(r.operador)) return true;
+            if (r.operador === 'entre') return Array.isArray(r.valor) && (r.valor[0] !== '' || r.valor[1] !== '');
+            if (r.operador === 'é um de') return Array.isArray(r.valor) && r.valor.length > 0;
+            return r.valor !== '' && r.valor !== undefined && r.valor !== null;
+        }
+
+        /** Avaliador único: tipo (regra embutida) + regras + modo. Aplica em lote. */
+        function aplicarFiltros() {
+            if (!rawNodes.length) return;
+            metricasNo = calcularMetricas();
+            const ativas = filtroRegras.regras.filter(regraCompleta);
+            const casa = n => !ativas.length || (filtroRegras.combinacao === 'qualquer' ? ativas.some(r => avaliar(n, r)) : ativas.every(r => avaliar(n, r)));
             const updates = [];
-            nodesDataSet.forEach(node => updates.push({ id: node.id, hidden: tiposOcultos.has(node.tipo) }));
-            nodesDataSet.update(updates);
+            let mostrando = 0;
+            rawNodes.forEach(n => {
+                const tipoOk = !tiposOcultos.has(n.tipo), ok = casa(n);
+                if (filtroRegras.modo === 'destacar') {
+                    updates.push({ id: n.id, hidden: !tipoOk, opacity: ok ? 1 : 0.12 });
+                    if (tipoOk) mostrando += ok ? 1 : 0;
+                } else {
+                    updates.push({ id: n.id, hidden: !(tipoOk && ok), opacity: 1 });
+                    if (tipoOk && ok) mostrando += 1;
+                }
+            });
+            nodesDataSet.update(updates);                     // aresta some sozinha quando uma ponta está oculta
+            const c = document.getElementById('contador-filtro');
+            if (c) c.textContent = `${filtroRegras.modo === 'destacar' ? 'destacando' : 'mostrando'} ${mostrando.toLocaleString('pt-BR')} de ${rawNodes.length.toLocaleString('pt-BR')}`;
+            desenharChipsFiltro(ativas);
+        }
+        function agendarFiltros() { clearTimeout(timerFiltro); timerFiltro = setTimeout(aplicarFiltros, 120); }
+
+        function textoRegra(r) {
+            const d = campoDef(r.campo);
+            let v = r.valor;
+            if (Array.isArray(v)) v = r.operador === 'entre' ? `${v[0] || '…'} e ${v[1] || '…'}` : v.map(x => (d.opcoes || []).find(o => o.valor === x)?.rotulo || x).join(', ');
+            return `${d.rotulo.toLowerCase()} ${r.operador}${['vazio', 'preenchido'].includes(r.operador) ? '' : ' ' + v}`;
+        }
+        function desenharChipsFiltro(ativas) {
+            const caixa = document.getElementById('chips-filtro'); if (!caixa) return;
+            caixa.innerHTML = '';
+            ativas.forEach(r => {
+                const s = document.createElement('span'); s.textContent = textoRegra(r);
+                const b = document.createElement('button'); b.textContent = '×'; b.title = 'Remover regra';
+                b.onclick = () => { filtroRegras.regras = filtroRegras.regras.filter(x => x !== r); montarRegras(); aplicarFiltros(); };
+                s.appendChild(b); caixa.appendChild(s);
+            });
+            if (ativas.length) {
+                const s = document.createElement('span'); s.textContent = 'Limpar';
+                s.style.cursor = 'pointer'; s.style.paddingRight = '9px'; s.onclick = limparRegras; caixa.appendChild(s);
+            }
+            caixa.style.display = ativas.length ? 'flex' : 'none';
+        }
+
+        function montarRegras() {
+            const caixa = document.getElementById('regras-filtro'); if (!caixa) return;
+            caixa.innerHTML = '';
+            filtroRegras.regras.forEach(r => {
+                const d = campoDef(r.campo), ops = operadoresFiltro[d.tipo] || [];
+                const linha = document.createElement('div'); linha.className = 'regra-linha';
+                const sc = document.createElement('select');
+                camposFiltraveis.forEach(c => { const o = document.createElement('option'); o.value = c.campo; o.textContent = c.rotulo; sc.appendChild(o); });
+                sc.value = r.campo;
+                sc.onchange = () => { r.campo = sc.value; r.operador = (operadoresFiltro[campoDef(r.campo).tipo] || [''])[0]; r.valor = valorInicial(r); montarRegras(); agendarFiltros(); };
+                const so = document.createElement('select');
+                ops.forEach(op => { const o = document.createElement('option'); o.value = op; o.textContent = op; so.appendChild(o); });
+                so.value = r.operador;
+                so.onchange = () => { r.operador = so.value; r.valor = valorInicial(r); montarRegras(); agendarFiltros(); };
+                const rm = document.createElement('button'); rm.className = 'regra-remover'; rm.textContent = '×';
+                rm.onclick = () => { filtroRegras.regras = filtroRegras.regras.filter(x => x !== r); montarRegras(); agendarFiltros(); };
+                linha.append(sc, so, rm);
+                const val = document.createElement('div'); val.className = 'regra-valor';
+                const tipoInput = d.tipo === 'numero' ? 'number' : d.tipo === 'data' ? 'date' : 'text';
+                if (['vazio', 'preenchido'].includes(r.operador)) {
+                } else if (r.operador === 'entre') {
+                    [0, 1].forEach(i => { const inp = document.createElement('input'); inp.type = tipoInput; inp.value = (r.valor || ['', ''])[i] || '';
+                        inp.oninput = () => { r.valor = [...(r.valor || ['', ''])]; r.valor[i] = inp.value; agendarFiltros(); }; val.appendChild(inp); });
+                } else if (r.operador === 'é um de') {
+                    const sm = document.createElement('select'); sm.multiple = true;
+                    (d.opcoes || []).forEach(op => { const o = document.createElement('option'); o.value = op.valor; o.textContent = op.rotulo;
+                        o.selected = (r.valor || []).includes(op.valor); sm.appendChild(o); });
+                    sm.onchange = () => { r.valor = [...sm.selectedOptions].map(o => o.value); agendarFiltros(); };
+                    val.appendChild(sm);
+                } else {
+                    const inp = document.createElement('input'); inp.type = tipoInput; inp.value = r.valor ?? '';
+                    inp.oninput = () => { r.valor = inp.value; agendarFiltros(); }; val.appendChild(inp);
+                }
+                linha.appendChild(val);
+                caixa.appendChild(linha);
+            });
+            document.getElementById('comb-todas').classList.toggle('ativo', filtroRegras.combinacao === 'todas');
+            document.getElementById('comb-qualquer').classList.toggle('ativo', filtroRegras.combinacao === 'qualquer');
+            document.getElementById('modo-ocultar').classList.toggle('ativo', filtroRegras.modo === 'ocultar');
+            document.getElementById('modo-destacar').classList.toggle('ativo', filtroRegras.modo === 'destacar');
+        }
+        function valorInicial(r) { return r.operador === 'entre' ? ['', ''] : r.operador === 'é um de' ? [] : ''; }
+        function adicionarRegra() {
+            const c = camposFiltraveis.find(x => x.campo === 'grau') || camposFiltraveis[0]; if (!c) return;
+            const r = { campo: c.campo, operador: (operadoresFiltro[c.tipo] || [''])[0] };
+            r.valor = valorInicial(r);
+            filtroRegras.regras.push(r); montarRegras();
+        }
+        function definirCombinacao(c) { filtroRegras.combinacao = c; montarRegras(); aplicarFiltros(); }
+        function definirModoFiltro(m) { filtroRegras.modo = m; montarRegras(); aplicarFiltros(); }
+        function limparRegras() { filtroRegras.regras = []; montarRegras(); aplicarFiltros(); }
+        function aplicarFiltroSalvo(f) {
+            filtroRegras = JSON.parse(JSON.stringify({ combinacao: f.combinacao || 'todas', modo: f.modo || 'ocultar', regras: f.regras || [] }));
+            montarRegras(); aplicarFiltros();
+        }
+        function salvarFiltroAtual() {
+            const nome = (document.getElementById('nome-filtro').value || '').trim() || 'Filtro';
+            if (!filtroRegras.regras.filter(regraCompleta).length) return;
+            sendValueToStreamlit({ tipo: "filter_save", nome, filtro: { ...filtroRegras, regras: filtroRegras.regras.filter(regraCompleta) }, ts: Date.now() });
+            document.getElementById('nome-filtro').value = '';
+        }
+        function montarFiltrosSalvos() {
+            const caixa = document.getElementById('filtros-salvos'); if (!caixa) return;
+            caixa.innerHTML = filtrosSalvos.length ? '' : '<div class="contador-filtro">Nenhum filtro salvo neste sketch.</div>';
+            filtrosSalvos.forEach(f => {
+                const it = document.createElement('div'); it.className = 'item';
+                const nome = document.createElement('span'); nome.textContent = f.nome; it.appendChild(nome);
+                it.onclick = () => aplicarFiltroSalvo(f.filtro);
+                const rm = document.createElement('button'); rm.textContent = '×'; rm.title = 'Excluir filtro salvo';
+                rm.onclick = ev => { ev.stopPropagation(); sendValueToStreamlit({ tipo: "filter_delete", id: f.id, ts: Date.now() }); };
+                it.appendChild(rm); caixa.appendChild(it);
+            });
         }
 
         function dispararEnrich() {
@@ -1951,7 +2186,7 @@
             if ((upd.edges || []).length) edgesDataSet.update(upd.edges);
             reconstruirAdjacencia();
             montarFiltrosTipo();
-            if (tiposOcultos.size) aplicarFiltroTipo();
+            if (tiposOcultos.size || filtroRegras.regras.length) aplicarFiltros();
             if (p.focus && nodeIndexMap.has(p.focus)) selectInspectedNode(p.focus);
         }
 
@@ -2153,7 +2388,7 @@
         }
         function limparFiltroExecucao() {
             document.getElementById('filtro-exec').style.display = 'none';
-            nodesDataSet.update(rawNodes.map(n => ({ id: n.id, hidden: tiposOcultos.has(n.tipo) })));
+            aplicarFiltros();
         }
 
         // ---------------------------------------------------------------- quick-add e colar (item 2)
@@ -2912,10 +3147,14 @@
             if (Array.isArray(novosDados.tipos)) tiposPayload = novosDados.tipos;
             if (novosDados.posicoes_por_layout) posicoesPorLayout = novosDados.posicoes_por_layout;
             if (novosDados.rotulos_flags) rotulosFlags = novosDados.rotulos_flags;
+            if (Array.isArray(novosDados.campos_filtraveis)) camposFiltraveis = novosDados.campos_filtraveis;
+            if (novosDados.operadores_filtro) operadoresFiltro = novosDados.operadores_filtro;
+            if (Array.isArray(novosDados.filtros_salvos)) filtrosSalvos = novosDados.filtros_salvos;
             if (novosDados.sugestoes_vinculo) sugestoesVinculo = novosDados.sugestoes_vinculo;
             if (Array.isArray(novosDados.pivos)) catalogoPivos = novosDados.pivos;
             montarFiltrosTipo();
-            if (tiposOcultos.size) aplicarFiltroTipo();     // o filtro sobrevive a um Enrich/atualização
+            montarRegras(); montarFiltrosSalvos();
+            if (tiposOcultos.size || filtroRegras.regras.length) aplicarFiltros();     // o filtro sobrevive a um Enrich/atualização
 
             if (!network) criarNetwork();
 
@@ -2962,6 +3201,8 @@
                 receberPosicoesSalvas(event.data);
             } else if (event.data.type === "lcfo:quick_add_result") {
                 receberResultadoQA(event.data);
+            } else if (event.data.type === "lcfo:filtros_salvos") {
+                filtrosSalvos = event.data.filtros || []; montarFiltrosSalvos();
             } else if (event.data.type === "lcfo:focar") {           // menção clicada num parecer
                 if (nodeIndexMap.has(event.data.id)) selectInspectedNode(event.data.id);
             } else if (event.data.type === "lcfo:rotulos_flags") {

@@ -169,6 +169,32 @@ class GrafoBidirecionalNiceGUI:
 # =========================================================================
 # MONTAGEM DO PAYLOAD DO GRAFO
 # =========================================================================
+def campos_filtraveis(vis_nodes) -> list:
+    """Campos que as regras de filtro podem usar; as listas trazem só os valores presentes."""
+    from lcfo_dominio import pivos as _pivos
+    presentes = {n.get("tipo") for n in vis_nodes}
+    origens = sorted({n.get("origem") or "oficial" for n in vis_nodes})
+    execs = sorted({n["id_execucao"] for n in vis_nodes if n.get("id_execucao")})
+    return [
+        {"campo": "tipo", "rotulo": "Tipo", "tipo": "lista",
+         "opcoes": [{"valor": t.chave, "rotulo": t.rotulo} for t in tipos.REGISTRO.values() if t.chave in presentes]},
+        {"campo": "rotulo", "rotulo": "Rótulo", "tipo": "texto"},
+        {"campo": "origem", "rotulo": "Origem", "tipo": "lista",
+         "opcoes": [{"valor": o, "rotulo": {"oficial": "Base oficial", "manual": "Manual", "pivo": "Pivô/Enrich", "importacao": "Importação"}.get(o, o)} for o in origens]},
+        {"campo": "flag", "rotulo": "Flag", "tipo": "lista",
+         "opcoes": [{"valor": k, "rotulo": k} for k in sketch_repo.FLAGS]},
+        {"campo": "grau", "rotulo": "Grau (conexões)", "tipo": "numero"},
+        {"campo": "vinculos", "rotulo": "Total de vínculos", "tipo": "numero"},
+        {"campo": "intermediacao", "rotulo": "Intermediação", "tipo": "numero"},
+        {"campo": "comunidade", "rotulo": "Comunidade", "tipo": "numero"},
+        {"campo": "ocorrencias", "rotulo": "Nº de ocorrências", "tipo": "numero"},
+        {"campo": "primeira_data", "rotulo": "Primeira data", "tipo": "data"},
+        {"campo": "ultima_data", "rotulo": "Última data", "tipo": "data"},
+        {"campo": "execucao", "rotulo": "Execução de origem", "tipo": "lista",
+         "opcoes": [{"valor": e, "rotulo": e} for e in execs]},
+    ]
+
+
 def montar_payload_grafo(st: SessionState, identificador_caso, tem_cluster, cluster_obj, df_dados, resumo_descoberta, layout_ativo, chave_layout: Optional[str] = None):
     chave_layout_efetiva = chave_layout or identificador_caso
     if tem_cluster:
@@ -222,6 +248,10 @@ def montar_payload_grafo(st: SessionState, identificador_caso, tem_cluster, clus
         "nodes": vis_nodes, "edges": vis_edges, "hub_id": hub_id,
         "posicoes_por_layout": posicoes_por_layout,
         "rotulos_flags": sketch_repo.rotulos_flags(identificador_caso) if identificador_caso != "DESCOBERTA" else {},
+        # filtros por regra (item 12): campos gerados a partir do registro de tipos e os filtros salvos
+        "campos_filtraveis": campos_filtraveis(vis_nodes),
+        "operadores_filtro": {k: list(v) for k, v in sketch_repo.OPERADORES.items()},
+        "filtros_salvos": sketch_repo.listar_filtros(identificador_caso) if identificador_caso != "DESCOBERTA" else [],
         "target_node_id": st.entidade_foco or "", "layout_ativo": layout_ativo,
         "base_font_size": FONT_PADRAO,
         # Registro de tipos (chave, rótulo, cor, ícone): o iframe monta filtros e legenda a partir dele.

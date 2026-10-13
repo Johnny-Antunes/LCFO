@@ -271,3 +271,37 @@ async def test_flag_nota_e_campos_persistem(user: User, mensagens) -> None:
     finally:
         ctx.st.nos_enriquecidos.pop(sk, None)
         _limpar_rastro(sk, inicio)
+
+
+# ------------------------------------------------------------------ item 12: filtros por regra salvos
+async def test_filtro_por_regra_salvo_e_excluido(user: User, mensagens) -> None:
+    await _abrir_primeira_mesa(user)
+    ctx = _ctx_da_sessao(user)
+    sk, inicio = ctx.st.sketch_ativo_id, sketch_repo.agora()
+    chave = _chave_do_grafo(user)
+    cg = next(iter(ctx.st.contexto_grafo_ativo.values()))
+    p = cg["montar_payload"]("organico")
+    campos = {c["campo"]: c for c in p["campos_filtraveis"]}
+    assert {"tipo", "grau", "origem", "flag", "execucao", "primeira_data"} <= set(campos)
+    assert {o["valor"] for o in campos["tipo"]["opcoes"]} == {n["tipo"] for n in p["nodes"]}      # tipos do registro presentes
+    antes = len(sketch_repo.listar_filtros(sk))
+    try:
+        filtro = {"combinacao": "todas", "modo": "ocultar", "regras": [{"campo": "tipo", "operador": "é um de", "valor": ["placa"]},
+                                                                       {"campo": "grau", "operador": "≥", "valor": "3"},
+                                                                       {"campo": "x", "operador": "inventado", "valor": 1}]}
+        _enviar_do_iframe(user, chave, {"tipo": "filter_save", "nome": "Placas com 3+", "filtro": filtro})
+        await _esperar()
+        salvos = mensagens[-1]["filtros"]
+        assert mensagens[-1]["type"] == "lcfo:filtros_salvos" and len(salvos) == antes + 1
+        novo = next(f for f in salvos if f["nome"] == "Placas com 3+")
+        assert len(novo["filtro"]["regras"]) == 2                                   # a regra inválida não é gravada
+        assert any(f["nome"] == "Placas com 3+" for f in cg["montar_payload"]("organico")["filtros_salvos"])   # volta na recarga
+        _enviar_do_iframe(user, chave, {"tipo": "filter_delete", "id": novo["id"]})
+        await _esperar()
+        assert len(sketch_repo.listar_filtros(sk)) == antes
+    finally:
+        import sqlite3, database
+        con = sqlite3.connect(database.DB_PATH)
+        con.execute("DELETE FROM sketch_filtros WHERE id_sketch = ? AND criado_em >= ?", (sk, inicio))
+        con.commit(); con.close()
+        _limpar_rastro(sk, inicio)

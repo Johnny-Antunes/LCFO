@@ -61,6 +61,22 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
         posicoes = {str(k): {"x": float(v["x"]), "y": float(v["y"])} for k, v in (valor.get("posicoes") or {}).items()}
         sketch_repo.fixar(identificador, posicoes, valor.get("layout") or "organico", bool(valor.get("fixado")))
 
+    def tratar_filtros(valor: Dict[str, Any], contexto: Dict[str, Any]):
+        """Filtros por regra salvos por sketch (a avaliação é toda no navegador)."""
+        identificador = contexto["identificador_caso"]
+        if identificador == overlay.DESCOBERTA:
+            ui.notify("Na descoberta os filtros não são salvos: promova a caso.", type="warning")
+            return
+        try:
+            if valor.get("tipo") == "filter_save":
+                sketch_repo.salvar_filtro(identificador, valor.get("nome") or "Filtro", valor.get("filtro") or {})
+                ui.notify(f"Filtro '{valor.get('nome') or 'Filtro'}' salvo neste sketch.", type="positive")
+            else:
+                sketch_repo.remover_filtro(identificador, valor.get("id") or "")
+        except ValueError as e:
+            ui.notify(str(e), type="warning")
+        contexto["grafo"].enviar_mensagem({"type": "lcfo:filtros_salvos", "filtros": sketch_repo.listar_filtros(identificador)})
+
     def tratar_enrich(valor: Dict[str, Any], contexto: Dict[str, Any]):
         if not TEM_ENRICH_ENGINE:
             ui.notify("Módulo enrich_engine.py não localizado.")
@@ -157,6 +173,8 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
             detalhes_ui.abrir_painel(ctx, contexto, valor["node_id"])
         elif tipo_ev == "entity_update" and valor.get("node_id"):
             detalhes_ui.tratar_atualizacao(ctx, contexto, valor)
+        elif tipo_ev in ("filter_save", "filter_delete"):
+            tratar_filtros(valor, contexto)
         elif tipo_ev == "merge_request":
             fusao_ui.abrir_dialogo_fusao(ctx, contexto, list(valor.get("ids") or []))
         elif tipo_ev == "remove_request":
