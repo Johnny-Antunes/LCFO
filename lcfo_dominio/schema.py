@@ -93,6 +93,12 @@ DDL_FILTROS = [
     "CREATE INDEX IF NOT EXISTS idx_skfiltro ON sketch_filtros(id_sketch)",
 ]
 
+DDL_TIPOS = [
+    """CREATE TABLE IF NOT EXISTS tipos_customizados (
+        chave TEXT PRIMARY KEY, definicao_json TEXT NOT NULL, ativo INTEGER DEFAULT 1,
+        criado_em TEXT, criado_por TEXT, atualizado_em TEXT)""",             # tipos criados pelo analista (item 13)
+]
+
 DDL_MENCOES = [
     "CREATE TABLE IF NOT EXISTS parecer_mencoes (id_parecer INTEGER, ref TEXT, tipo TEXT)",        # retrolinks (item 11)
     "CREATE INDEX IF NOT EXISTS idx_pmenc_ref ON parecer_mencoes(ref)",
@@ -102,7 +108,7 @@ DDL_MENCOES = [
 
 def garantir_schema(cursor: sqlite3.Cursor) -> None:
     """Chamado por database.garantir_schema_db (mesma conexão, mesmo commit)."""
-    for ddl in DDL_SKETCH + DDL_PIVOS + DDL_INGESTAO + DDL_MENCOES + DDL_FILTROS:
+    for ddl in DDL_SKETCH + DDL_PIVOS + DDL_INGESTAO + DDL_MENCOES + DDL_FILTROS + DDL_TIPOS:
         cursor.execute(ddl)
     # lote de cada linha (reverter uma ingestão) e colunas não mapeadas (item 10). ADD COLUMN não reescreve a tabela.
     for tabela in ("assistencias", "criacoes_diarias"):

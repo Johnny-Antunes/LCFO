@@ -14,9 +14,15 @@ Variáveis de ambiente úteis:
 
 from nicegui import ui
 
-from lcfo_dominio import sketch_repo
+from lcfo_dominio import sketch_repo, tipos_custom
 from lcfo_ui.tema import instalar_tema
 from lcfo_ui import pagina  # noqa: F401  (registra a rota '/')
+
+# Tipos de entidade criados pelo analista (tela Configurações) entram no registro único.
+try:
+    tipos_custom.registrar_todos()
+except Exception as _e:
+    print(f"[TIPOS] tipos customizados não registrados: {_e}")
 
 # Sketches: o blob nos_extras_json vira linhas nas tabelas do sketch (uma vez por sketch,
 # com backup em backups/ antes; sem backup, não migra). A coluna antiga fica só para leitura.

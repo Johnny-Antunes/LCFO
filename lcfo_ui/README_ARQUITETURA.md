@@ -40,6 +40,14 @@ inteira vive neste pacote, um assunto por arquivo.
 | `lcfo_dominio/icones.py` | Pictogramas SVG dos nós |
 | `lcfo_dominio/sketch_repo.py` | Tabelas do sketch (entidades, vínculos, posições, eventos, aliases): toda escrita em transação com evento; remoção lógica e lixeira; migração do antigo `nos_extras_json` |
 | `lcfo_ui/overlay.py` | Ponte da sessão com o `sketch_repo` (`st.nos_enriquecidos` é só cache) |
+| `lcfo_dominio/schema.py` | DDL de todas as tabelas do domínio. Sem dependências: o `database` a chama no próprio import (nunca importar `sketch_repo`/`pivos` de dentro do `database`: import circular) |
+| `lcfo_dominio/fusao.py` | Fusão de entidades (prévia, desfazer, aliases) e sugestões de duplicatas |
+| `lcfo_dominio/pivos.py` | Catálogo de pivôs, execuções com log/proveniência, cache e receitas |
+| `lcfo_dominio/ingestao.py` | Ingestão em duas fases: `analisar_arquivo` (pura) e `aplicar` (grava, com backup e reversão) |
+| `lcfo_dominio/mencoes.py` | Menções nos pareceres (formato, conversão do legado, busca, retrolinks) |
+| `lcfo_dominio/tipos_custom.py` | Tipos de entidade criados pelo analista (tela Configurações) |
+| `lcfo_ui/lixeira.py`, `quick_add.py`, `vinculos.py`, `fusao_ui.py`, `pivos_ui.py`, `detalhes_ui.py`, `mencoes_ui.py` | Interface dos itens da especificação Flowsint: o iframe do grafo só pede, o Python grava e responde com `lcfo:graph_patch` |
+| `lcfo_ui/telas/ingestao.py`, `telas/configuracoes.py` | Telas Ingestão (prévia) e Configurações (tipos) |
 
 `lcfo_dominio/` não importa NiceGUI: a interface chama, os testes exercitam direto.
 

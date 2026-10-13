@@ -33,6 +33,7 @@ def criar_rail(ctx: "Pagina") -> None:
                     ("warning", "Watchlist", "Watchlist de municípios de risco"),
                     ("dashboard", "Centro de Comando", "Centro de Comando e Radar Territorial"),
                     ("upload_file", "Ingestão", "Ingestão com prévia: analisar, revisar, gravar, reverter"),
+                    ("settings", "Configurações", "Configurações: tipos de entidade"),
                 ]:
                     # Dentro de um caso/descoberta, a seção de origem continua destacada.
                     ativo = st.tela_ativa == nome

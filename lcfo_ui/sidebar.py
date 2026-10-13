@@ -243,7 +243,7 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                     # Só os tipos presentes nesta mesa (tipo novo no registro aparece sozinho).
                                     presentes = {_tipo_de_no(n) for n in todos_ids}
                                     for t_opt in ["TODOS"] + [k for k in tipos.REGISTRO if k in presentes]:
-                                        ui.menu_item(LABELS_FILTRO_TIPO[t_opt], on_click=lambda t=t_opt: (
+                                        ui.menu_item("Todos" if t_opt == "TODOS" else tipos.obter(t_opt).rotulo, on_click=lambda t=t_opt: (
                                             setattr(st, 'filtro_tipo_entidade', t),
                                             atualizar_lista_entidades(ipt_busca_ent.value)
                                         )).classes('text-xs rounded hover:bg-[#222225]')
@@ -280,7 +280,8 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                     ui.label('Nenhuma entidade encontrada.').classes('text-xs text-[#71717A] px-1 py-2')
                                 for n, tipo, info in casam[:MAX_LISTA]:
 
-                                    cfg_cor = CORES_POR_TIPO.get(tipo, {"bg": "#23232A", "border": "#3A3A40"})
+                                    t_cor = tipos.obter(tipo)            # do registro (inclui tipos customizados)
+                                    cfg_cor = t_cor.cores if t_cor else {"bg": "#23232A", "border": "#3A3A40"}
                                     bg_b = cfg_cor["bg"]
                                     bd_b = cfg_cor["border"]
 
