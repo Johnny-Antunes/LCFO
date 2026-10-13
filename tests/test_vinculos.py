@@ -149,3 +149,45 @@ async def test_fundir_pela_interface_e_desfazer(user: User, mensagens) -> None:
         con = sqlite3.connect(database.DB_PATH)
         con.execute("DELETE FROM sketch_aliases WHERE id_sketch = ?", (sk,))
         con.commit(); con.close()
+
+
+# ------------------------------------------------------------------ item 7: pivô pela interface
+async def test_pivo_pela_folha_roda_fora_do_loop_e_desfaz(user: User, mensagens) -> None:
+    import asyncio
+    from nicegui import ui
+    from lcfo_dominio import pivos
+    from tests.test_fumaca import _clicar
+    await _abrir_primeira_mesa(user)
+    ctx = _ctx_da_sessao(user)
+    sk, inicio = ctx.st.sketch_ativo_id, sketch_repo.agora()
+    chave = _chave_do_grafo(user)
+    cpf = next(n for n in DADOS.cluster_info[0]["nodes"] if n.startswith("CPF_"))
+    pivos.limpar_cache()
+    try:
+        _enviar_do_iframe(user, chave, {"tipo": "pivot_request", "pivo": "acionamentos", "nodeIds": [cpf]})
+        await user.should_see("Acionamentos", retries=20)
+        await user.should_see("Estimativa:", retries=20)
+        await _clicar(user, [b for b in user.find(ui.button).elements if b.text == "Rodar"])
+        for _ in range(100):                                           # roda numa thread; o loop segue livre
+            await asyncio.sleep(0.05)
+            ex = pivos.listar_execucoes(sk, 1)
+            if ex and ex[0]["estado"] in ("concluida", "falha"):
+                break
+        assert ex[0]["estado"] == "concluida" and ex[0]["pivo"] == "acionamentos"
+        await _esperar(20)
+        ov = sketch_repo.carregar_overlay(sk)["nodes"]
+        novos = [n for n in ov.values() if n.get("id_execucao") == ex[0]["id"]]
+        assert novos and all(n["tipo"] == "assistencia" for n in novos)
+        assert any("add" in m.get("patch", {}) for m in mensagens if m.get("type") == "lcfo:graph_patch")
+        await user.should_see("Concluída", retries=30)                 # aba Atividade
+        await _clicar(user, [b for b in user.find(ui.button).elements if b.text == "Desfazer"])
+        await _esperar()
+        assert not [n for n in sketch_repo.carregar_overlay(sk)["nodes"].values() if n.get("id_execucao") == ex[0]["id"]]
+    finally:
+        ctx.st.nos_enriquecidos.pop(sk, None)
+        ctx.st.aba_painel_lateral = "Entities"
+        _limpar_rastro(sk, inicio)
+        import sqlite3, database
+        con = sqlite3.connect(database.DB_PATH)
+        con.execute("DELETE FROM sketch_execucoes WHERE id_sketch = ? AND iniciado_em >= ?", (sk, inicio))
+        con.commit(); con.close()

@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 
 from nicegui import app, ui
 
-from lcfo_dominio import tipos
+from lcfo_dominio import pivos, tipos
 from lcfo_ui import overlay
 from lcfo_ui.config import FONT_PADRAO, ESPACAMENTO_PADRAO
 from lcfo_ui.servicos import carregar_posicoes_layout_caso, processar_subgrafo_caso, processar_grafo_dataframe_em_cache
@@ -203,6 +203,7 @@ def montar_payload_grafo(st: SessionState, identificador_caso, tem_cluster, clus
         "base_font_size": FONT_PADRAO,
         # Registro de tipos (chave, rótulo, cor, ícone): o iframe monta filtros e legenda a partir dele.
         "tipos": tipos.payload_tipos({n.get("tipo") for n in vis_nodes}),
-        "sugestoes_vinculo": tipos.payload_sugestoes(),        # rótulos sugeridos por par de tipos (item 3)
+        "sugestoes_vinculo": tipos.payload_sugestoes(),
+        "pivos": pivos.payload_catalogo(),                      # menu do nó: pivôs por tipo (item 7)        # rótulos sugeridos por par de tipos (item 3)
     }
     return payload, vis_nodes, vis_edges, hub_id

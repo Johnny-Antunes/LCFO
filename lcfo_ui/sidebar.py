@@ -16,7 +16,7 @@ from lcfo_ui.config import (
     TEM_ENRICH_ENGINE, CORES_POR_TIPO, enriquecer_entidade_local, CORES_STATUS, LABELS_FILTRO_TIPO, CLASSE_MENU_PADRAO,
 )
 from lcfo_ui.servicos import carregar_sketch
-from lcfo_ui import fusao_ui, lixeira, overlay
+from lcfo_ui import fusao_ui, lixeira, overlay, pivos_ui
 from lcfo_ui.dados import DADOS
 from lcfo_dominio import tipos
 
@@ -194,6 +194,13 @@ def criar_sidebar(ctx: "Pagina") -> None:
                             f'{"bg-[#26262B] text-white border border-[#3A3A40] shadow-xs" if st.aba_painel_lateral == "Add" else "text-[#71717A] hover:text-white"}'
                         )
                         if identificador_caso != "DESCOBERTA":
+                            ui.button(
+                                "", icon='bolt', color=None,
+                                on_click=lambda: (setattr(st, 'aba_painel_lateral', 'Atividade'), ctx.sidebar_container.refresh())
+                            ).props('flat dense no-caps').classes(
+                                f'shrink-0 text-xs py-1 px-2 rounded-md font-medium transition-all '
+                                f'{"bg-[#26262B] text-white border border-[#3A3A40] shadow-xs" if st.aba_painel_lateral == "Atividade" else "text-[#71717A] hover:text-white"}'
+                            ).tooltip('Atividade: pivôs rodados, receitas')
                             n_lix = lixeira.contar_lotes(identificador_caso)
                             ui.button(
                                 str(n_lix) if n_lix else "",
@@ -314,6 +321,9 @@ def criar_sidebar(ctx: "Pagina") -> None:
                         ipt_busca_ent.on_value_change(lambda e: atualizar_lista_entidades(e.value or ""))
                         ref["lista"] = atualizar_lista_entidades
                         atualizar_lista_entidades()
+
+                    elif st.aba_painel_lateral == "Atividade" and identificador_caso != "DESCOBERTA":
+                        pivos_ui.render_aba_atividade(ctx, identificador_caso)
 
                     elif st.aba_painel_lateral == "Lixeira" and identificador_caso != "DESCOBERTA":
                         lixeira.render_aba_lixeira(ctx, identificador_caso)

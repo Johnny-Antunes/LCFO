@@ -11,7 +11,8 @@ from nicegui import ui
 
 from lcfo_ui.config import TEM_ENRICH_ENGINE, enriquecer_entidade_local
 from lcfo_ui.servicos import resetar_layout_caso, salvar_posicoes_layout_caso
-from lcfo_ui import fusao_ui, lixeira, overlay, quick_add, vinculos
+from lcfo_dominio import pivos
+from lcfo_ui import fusao_ui, lixeira, overlay, pivos_ui, quick_add, vinculos
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -41,6 +42,10 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
             return
         tipo_entidade = valor.get("tipoEntidade", "")
         node_id = valor.get("nodeId", "")
+        if contexto["identificador_caso"] != overlay.DESCOBERTA and tipo_entidade in pivos.CATALOGO["vinculos_diretos"].entrada:
+            # Sketch salvo: o Enrich é o pivô "Vínculos diretos" com os padrões — fora do event loop, com log e proveniência.
+            pivos_ui.rodar(ctx, contexto, "vinculos_diretos", [{"node_id": node_id, "tipo": tipo_entidade, "campos": {}}], {})
+            return
         valor_bruto = node_id.split("_", 1)[1] if "_" in node_id else valor.get("valor", "")
         resultado = enriquecer_entidade_local(tipo_entidade, valor_bruto)
         if resultado.get("total_encontrado", 0) == 0:
@@ -115,6 +120,8 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
             vinculos.tratar_criar(ctx, contexto, valor)
         elif tipo_ev == "edge_update":
             vinculos.tratar_atualizar(ctx, contexto, valor)
+        elif tipo_ev == "pivot_request" and valor.get("pivo") in pivos.CATALOGO:
+            pivos_ui.abrir_folha(ctx, contexto, valor["pivo"], list(valor.get("nodeIds") or []))
         elif tipo_ev == "merge_request":
             fusao_ui.abrir_dialogo_fusao(ctx, contexto, list(valor.get("ids") or []))
         elif tipo_ev == "remove_request":

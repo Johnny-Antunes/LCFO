@@ -392,6 +392,12 @@
         .qa-chip.ativo { border-color: var(--primary); background: rgba(255,115,0,0.14); }
         .qa-dica { margin-top: 6px; font-size: 10px; color: var(--text-muted); }
         .qa-dica.alerta { color: #C9A66B; }
+        .ctx-subtitulo { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); padding: 4px 10px 2px; }
+        .ctx-item .ctx-param { margin-left: auto; color: var(--text-muted); display: inline-flex; }
+        .filtro-exec { position: absolute; z-index: 30; left: 50%; transform: translateX(-50%); top: calc(var(--seguro-topo) + 14px);
+            display: none; align-items: center; gap: 8px; background: var(--card-glass); border: 1px solid var(--primary); border-radius: 999px;
+            padding: 4px 6px 4px 12px; font-size: 11px; color: var(--text); backdrop-filter: blur(14px); }
+        .filtro-exec button { background: none; border: 0; color: var(--text-muted); cursor: pointer; font-size: 13px; }
         /* Menu do vínculo manual (item 3): mesmo vidro do quick-add. */
         .link-menu { position: absolute; z-index: 41; width: 300px; display: none; background: var(--card-glass); border: 1px solid var(--border);
             border-radius: 10px; padding: 10px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 12px 32px rgba(0,0,0,0.55); }
@@ -580,6 +586,8 @@
         <canvas id="minimap-canvas" width="160" height="120"></canvas>
     </div>
 
+    <div id="filtro-exec" class="filtro-exec"><span id="filtro-exec-txt"></span><button onclick="limparFiltroExecucao()" title="Mostrar tudo">×</button></div>
+
     <div id="quick-add" class="quick-add">
         <input id="qa-input" type="text" autocomplete="off" spellcheck="false" placeholder="CPF, telefone, placa, endereço…" />
         <div id="qa-chips" class="qa-chips"></div>
@@ -633,6 +641,7 @@
         <!-- Nó trazido pelo analista (Enrich/Add/manual): sai para a lixeira. Nó oficial (blacklist): só Isolar. -->
         <div class="ctx-item ctx-perigo" id="ctx-remover-no" onclick="ctxRemoverNo()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Remover do sketch…</div>
         <div class="ctx-item" id="ctx-isolar-no" onclick="ctxIsolarNoOficial()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg> Isolar nó (ocultar do sketch)…</div>
+        <div id="ctx-pivos"></div>
         <div class="ctx-item" onclick="ctxEnrich()" style="color:var(--primary); font-weight:700;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Enriquecer Vínculos (Enrich)</div>
     </div>
 
@@ -1599,6 +1608,7 @@
                 const doAnalista = !!(nodeObj && nodeObj.origem);
                 document.getElementById('ctx-remover-no').style.display = doAnalista ? '' : 'none';
                 document.getElementById('ctx-isolar-no').style.display = doAnalista ? 'none' : '';
+                montarMenuPivos(nodeObj);
                 calcularPosicaoSeguraMenu(document.getElementById('ctx-node-menu'), domX, domY, 'block');
                 return;
             }
@@ -1885,6 +1895,42 @@
         function ctxCriarVinculoSelecao() {
             ocultarTodosMenusContexto();
             if (selectedNodesQueue.length === 2) criarRascunho(selectedNodesQueue[0], selectedNodesQueue[1]);
+        }
+
+        // ---------------------------------------------------------------- pivôs (item 7)
+        // O menu do nó lista os pivôs que aceitam o tipo dele; com vários nós do mesmo tipo
+        // selecionados, o pivô roda em todos. Parâmetros, estimativa e execução ficam no Python.
+        let catalogoPivos = [];
+        function montarMenuPivos(nodeObj) {
+            const caixa = document.getElementById('ctx-pivos'); caixa.innerHTML = '';
+            const lista = catalogoPivos.filter(p => nodeObj && p.entrada.includes(nodeObj.tipo));
+            if (!lista.length) return;
+            const t = document.createElement('div'); t.className = 'ctx-subtitulo'; t.textContent = 'Pivôs'; caixa.appendChild(t);
+            lista.forEach(p => {
+                const it = document.createElement('div'); it.className = 'ctx-item'; it.title = p.descricao || '';
+                it.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg> ${p.rotulo}`
+                    + (p.tem_parametros ? `<span class="ctx-param"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span>` : '');
+                it.onclick = () => {
+                    const alvo = contextMenuNodeId; ocultarTodosMenusContexto();
+                    const mesmos = (selecaoMultiplaDeliberada && selectedNodesQueue.includes(alvo))
+                        ? selectedNodesQueue.filter(id => (nodeIndexMap.get(id) || {}).tipo === nodeObj.tipo) : [alvo];
+                    sendValueToStreamlit({ tipo: "pivot_request", pivo: p.chave, nodeIds: mesmos, ts: Date.now() });
+                };
+                caixa.appendChild(it);
+            });
+        }
+
+        // "Mostrar só o que este pivô trouxe": as entradas e o que a execução criou; o resto some até limpar.
+        function aplicarFiltroExecucao(msg) {
+            const manter = new Set(msg.entradas || []);
+            rawNodes.forEach(n => { if (n.id_execucao === msg.id) manter.add(n.id); });
+            nodesDataSet.update(rawNodes.map(n => ({ id: n.id, hidden: !manter.has(n.id) })));
+            document.getElementById('filtro-exec-txt').textContent = `Só o que "${msg.rotulo}" trouxe · ${manter.size} nó(s)`;
+            document.getElementById('filtro-exec').style.display = 'flex';
+        }
+        function limparFiltroExecucao() {
+            document.getElementById('filtro-exec').style.display = 'none';
+            nodesDataSet.update(rawNodes.map(n => ({ id: n.id, hidden: tiposOcultos.has(n.tipo) })));
         }
 
         // ---------------------------------------------------------------- quick-add e colar (item 2)
@@ -2624,6 +2670,7 @@
             nodesDataSet.add(rawNodes); edgesDataSet.add(rawEdges);
             if (Array.isArray(novosDados.tipos)) tiposPayload = novosDados.tipos;
             if (novosDados.sugestoes_vinculo) sugestoesVinculo = novosDados.sugestoes_vinculo;
+            if (Array.isArray(novosDados.pivos)) catalogoPivos = novosDados.pivos;
             montarFiltrosTipo();
             if (tiposOcultos.size) aplicarFiltroTipo();     // o filtro sobrevive a um Enrich/atualização
 
@@ -2668,6 +2715,8 @@
                 aplicarPatchGrafo(event.data.patch);
             } else if (event.data.type === "lcfo:quick_add_result") {
                 receberResultadoQA(event.data);
+            } else if (event.data.type === "lcfo:filtro_execucao") {
+                aplicarFiltroExecucao(event.data);
             }
         });
 

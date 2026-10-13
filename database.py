@@ -260,9 +260,10 @@ def garantir_schema_db():
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sketch_caso ON caso_sketches(id_caso)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_sketch_cluster ON caso_sketches(cluster_origem_id)")
 
-        # Tabelas do sketch (entidades, vínculos, posições, eventos, aliases): lcfo_dominio/sketch_repo.py
-        from lcfo_dominio.sketch_repo import garantir_schema as _garantir_schema_sketch
-        _garantir_schema_sketch(cursor)
+        # Tabelas do sketch (entidades, vínculos, posições, eventos, aliases) e dos pivôs (execuções,
+        # receitas): lcfo_dominio/schema.py, que não importa database (sem import circular).
+        from lcfo_dominio.schema import garantir_schema as _garantir_schema_dominio
+        _garantir_schema_dominio(cursor)
 
         conn.commit()
     finally:
