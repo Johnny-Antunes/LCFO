@@ -31,8 +31,12 @@ class Campo:
     nome: str
     rotulo: str
     obrigatorio: bool = False
-    tipo: str = "texto"            # texto | numero | data | uf
+    tipo: str = "texto"            # texto | numero | data | booleano | lista | uf
     primario: bool = False         # o campo que é a identidade (somente leitura depois de criado)
+    opcoes: Tuple[str, ...] = ()   # tipo lista
+    regex: str = ""                # validação opcional do valor
+    mascara: str = ""              # 0/9 = dígito, A = letra, resto literal (ex.: 00.000.000/0000-00)
+    arquivado: bool = False        # campo removido de um tipo customizado: some dos formulários, o valor fica
 
 
 @dataclass(frozen=True)
@@ -52,6 +56,10 @@ class TipoEntidade:
     coluna_banco: Optional[str] = None                  # None = tipo só manual (sem enrich por coluna)
     vizinho_no_enrich: bool = False                     # vira nó quando aparece na mesma assistência
     relacoes: Tuple[str, ...] = ()                      # rótulos sugeridos de vínculo (item 3)
+    aceita_novas: bool = True                           # False = tipo arquivado: desenha, mas não cria entidades
+    versao: int = 0                                     # tipos customizados: versão da definição (item 13)
+    customizado: bool = False
+    contorno: str = "circulo"                           # forma do ícone (icones.FORMAS)
 
     @property
     def cores(self) -> Dict[str, str]:
@@ -69,7 +77,7 @@ class TipoEntidade:
         return self.formatar(dados.get("valor", ""))
 
     def icone_svg(self, is_hub: bool = False) -> str:
-        return svg_no(self.icone, self.cor[0], self.cor[1], is_hub)
+        return svg_no(self.icone, self.cor[0], self.cor[1], is_hub, self.contorno)
 
 
 class Candidato(NamedTuple):
@@ -129,6 +137,8 @@ def detectar(texto: str, piso: int = PISO_DETECCAO) -> List[Candidato]:
         return []
     out = []
     for t in REGISTRO.values():
+        if not t.aceita_novas:
+            continue                                   # tipo arquivado não recebe entidades novas
         conf = t.detectar(texto)
         if conf >= piso:
             valor = t.normalizar(texto)
@@ -142,9 +152,47 @@ def tipos_enriqueciveis() -> List[TipoEntidade]:
     return [t for t in REGISTRO.values() if t.coluna_banco and t.vizinho_no_enrich]
 
 
+def validar_campos(tipo: str, campos: Dict[str, Any]) -> List[str]:
+    """Formato dos valores (tipo do campo, lista, regex, máscara). Obrigatoriedade fica com a
+    interface ('criar só com o essencial' é permitido)."""
+    t = obter(tipo)
+    erros = []
+    for c in (t.campos if t else ()):
+        v = campos.get(c.nome)
+        if v in (None, "") or c.primario:
+            continue
+        s = str(v).strip()
+        if c.tipo == "numero":
+            try:
+                float(s.replace(",", "."))
+            except ValueError:
+                erros.append(f"{c.rotulo}: número inválido")
+        elif c.tipo == "data" and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+            erros.append(f"{c.rotulo}: data no formato aaaa-mm-dd")
+        elif c.tipo == "booleano" and s.lower() not in ("true", "false", "sim", "não", "nao", "1", "0"):
+            erros.append(f"{c.rotulo}: sim ou não")
+        elif c.tipo == "lista" and c.opcoes and s not in c.opcoes:
+            erros.append(f"{c.rotulo}: escolha uma das opções")
+        if c.regex and not re.fullmatch(c.regex, s):
+            erros.append(f"{c.rotulo}: valor fora do padrão")
+        if c.mascara and not casa_mascara(s, c.mascara):
+            erros.append(f"{c.rotulo}: use o formato {c.mascara}")
+    return erros
+
+
+def casa_mascara(valor: str, mascara: str) -> bool:
+    """A máscara vale com ou sem a pontuação: '12.345.678/0001-99' e '12345678000199'."""
+    marcas = [m for m in mascara if m in "09A"]
+    sem = re.sub(r"[^0-9A-Za-z]", "", valor)
+    if len(sem) != len(marcas):
+        return False
+    return all((m in "09" and ch.isdigit()) or (m == "A" and ch.isalpha()) for m, ch in zip(marcas, sem))
+
+
 def payload_tipos(chaves: Optional[set] = None) -> List[dict]:
     """O que o iframe do grafo precisa para montar filtros, legenda e menus por tipo."""
-    return [{"chave": t.chave, "rotulo": t.rotulo, "cor": t.cores, "forma": t.forma, "icone": t.icone_svg()}
+    return [{"chave": t.chave, "rotulo": t.rotulo + ("" if t.aceita_novas else " (arquivado)"), "cor": t.cores, "forma": t.forma,
+             "icone": t.icone_svg()}
             for t in REGISTRO.values() if chaves is None or t.chave in chaves]
 
 

@@ -19,6 +19,7 @@ import database
 from lcfo_dominio import pivos, sketch_repo, tipos
 from lcfo_ui import overlay
 from lcfo_ui.dados import DADOS
+from lcfo_ui.util_ui import valor_widget, widget_campo
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -149,12 +150,17 @@ def _aba_propriedades(ctx, identificador, node_id, t, d, hub) -> None:
     for c in (t.campos if t else ()):
         if c.primario:
             continue
-        entradas[c.nome] = ui.input(c.rotulo + (' *' if c.obrigatorio else ''), value=str(d["campos"].get(c.nome) or "")).props(
-            'dense outlined').classes('w-full text-xs')
+        if c.arquivado:                       # campo removido do tipo: o valor continua guardado, só leitura
+            if d["campos"].get(c.nome):
+                ui.label(f"{c.rotulo} (campo arquivado): {d['campos'][c.nome]}").classes('text-[11px] text-[#71717A]')
+            continue
+        entradas[c.nome] = (c, widget_campo(c, d["campos"].get(c.nome)))
+    if t and t.customizado:
+        ui.label(f"Tipo customizado · versão {t.versao}").classes('text-[10px] text-[#71717A]')
     status = ui.label('').classes('text-[10px] text-[#71717A]')
 
     def _salvar():
-        campos = {k: (e.value or "").strip() for k, e in entradas.items()}
+        campos = {k: valor_widget(c, w) for k, (c, w) in entradas.items()}
         try:
             sketch_repo.anotar(identificador, node_id, campos=campos)
         except Exception as ex:

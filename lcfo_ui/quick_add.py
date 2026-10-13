@@ -21,6 +21,7 @@ from nicegui import ui
 from lcfo_dominio import sketch_repo, tipos
 from lcfo_ui import overlay
 from lcfo_ui.servicos import obter_set_nos_ocultos, restaurar_no_do_caso
+from lcfo_ui.util_ui import valor_widget, widget_campo
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -43,7 +44,7 @@ def ambiguo(cands: List[Dict[str, Any]]) -> bool:
 
 def campos_obrigatorios_extras(tipo: str) -> List[tipos.Campo]:
     t = tipos.obter(tipo)
-    return [c for c in (t.campos if t else ()) if c.obrigatorio and not c.primario]
+    return [c for c in (t.campos if t else ()) if c.obrigatorio and not c.primario and not c.arquivado]
 
 
 # ------------------------------------------------------------------ detecção
@@ -54,7 +55,8 @@ def tratar_detect(ctx: "Pagina", contexto: Dict[str, Any], valor: Dict[str, Any]
         "type": "lcfo:quick_add_result", "req_id": valor.get("req_id"), "candidatos": cands,
         "ambiguo": ambiguo(cands),
         # sem candidato: a interface oferece a lista de tipos (todos do registro, não só os presentes)
-        "tipos": [] if cands else [{"chave": t.chave, "rotulo": t.rotulo, "cor": t.cores} for t in tipos.REGISTRO.values()],
+        "tipos": [] if cands else [{"chave": t.chave, "rotulo": t.rotulo, "cor": t.cores} for t in tipos.REGISTRO.values()
+                                   if t.aceita_novas],          # tipo arquivado não recebe entidades novas
     })
 
 
@@ -154,18 +156,23 @@ def abrir_formulario(ctx: "Pagina", contexto: Dict[str, Any], tipo: str, texto: 
         ui.label(f"{prim.rotulo if prim else 'Valor'}: {t.formatar(t.normalizar(texto))}").classes('text-xs text-gray-300')
         entradas = {}
         for c in t.campos:
-            if c.primario:
+            if c.primario or c.arquivado:
                 continue
-            entradas[c.nome] = ui.input(c.rotulo + (' *' if c.obrigatorio else '')).props('dense outlined').classes('w-full text-xs')
+            entradas[c.nome] = (c, widget_campo(c))
         faltando = ui.label('').classes('text-[11px] text-[#C9A66B]')
         with ui.row().classes('w-full justify-end gap-2 mt-1'):
             ui.button('Cancelar', color=None, on_click=dlg.close).props('flat dense no-caps').classes('text-xs text-gray-400')
 
             def _criar(essencial: bool):
-                campos = {k: (e.value or "").strip() for k, e in entradas.items() if (e.value or "").strip()}
+                campos = {k: valor_widget(c, w) for k, (c, w) in entradas.items()}
+                campos = {k: v for k, v in campos.items() if v != "" and not (v == "não" and entradas[k][0].tipo == "booleano")}
                 falta = [c.rotulo for c in campos_obrigatorios_extras(tipo) if c.nome not in campos]
                 if falta and not essencial:
                     faltando.set_text("Faltam: " + ", ".join(falta))
+                    return
+                erros = tipos.validar_campos(tipo, campos)
+                if erros:
+                    faltando.set_text("; ".join(erros))
                     return
                 dlg.close()
                 _criar_e_mostrar(ctx, contexto, tipo, texto, campos, pos)
@@ -205,7 +212,7 @@ def tratar_colar(ctx: "Pagina", contexto: Dict[str, Any], valor: Dict[str, Any])
         return
     itens = classificar_linhas(linhas)
     cx, cy = float(valor.get("x") or 0), float(valor.get("y") or 0)
-    opcoes_tipo = {t.chave: t.rotulo for t in tipos.REGISTRO.values()}
+    opcoes_tipo = {t.chave: t.rotulo for t in tipos.REGISTRO.values() if t.aceita_novas}
 
     with ui.dialog() as dlg, ui.card().classes(CLASSE_DIALOGO + ' w-[640px] max-w-[94vw]'):
         ui.label(f'Colar {len(itens)} linha(s) no sketch').classes('text-sm font-bold text-gray-100')

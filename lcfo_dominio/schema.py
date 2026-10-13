@@ -122,5 +122,14 @@ def garantir_schema(cursor: sqlite3.Cursor) -> None:
         cursor.execute("ALTER TABLE caso_sketches ADD COLUMN versao INTEGER DEFAULT 0")
     if colunas and "extras_migrado" not in colunas:
         cursor.execute("ALTER TABLE caso_sketches ADD COLUMN extras_migrado INTEGER DEFAULT 0")
+    # item 13: estados, versão e checksum dos tipos customizados; a entidade guarda a versão do tipo
+    cols_tc = {r[1] for r in cursor.execute("PRAGMA table_info(tipos_customizados)").fetchall()}
+    for col, ddl in (("id", "TEXT"), ("prefixo", "TEXT"), ("estado", "TEXT"), ("versao", "INTEGER DEFAULT 1"), ("checksum", "TEXT")):
+        if cols_tc and col not in cols_tc:
+            cursor.execute(f"ALTER TABLE tipos_customizados ADD COLUMN {col} {ddl}")
+    cursor.execute("UPDATE tipos_customizados SET estado = CASE WHEN ativo = 0 THEN 'arquivado' ELSE 'publicado' END WHERE estado IS NULL")
+    cols_ent = {r[1] for r in cursor.execute("PRAGMA table_info(sketch_entidades)").fetchall()}
+    if cols_ent and "versao_tipo" not in cols_ent:
+        cursor.execute("ALTER TABLE sketch_entidades ADD COLUMN versao_tipo INTEGER")
     if colunas and "flags_json" not in colunas:                   # significado de cada cor de flag, por sketch (item 9)
         cursor.execute("ALTER TABLE caso_sketches ADD COLUMN flags_json TEXT DEFAULT '{}'")

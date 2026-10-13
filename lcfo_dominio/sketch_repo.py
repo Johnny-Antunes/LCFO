@@ -179,6 +179,8 @@ def canonico(tipo: str, valor: str):
     t = tipos.obter(tipo)
     if not t:
         raise ValueError(f"tipo desconhecido: {tipo}")
+    if not t.aceita_novas:
+        raise ValueError(f"o tipo {t.rotulo} está arquivado: não aceita entidades novas")
     canon = t.normalizar(valor)
     if not canon or not t.validar(canon):
         raise ValueError(f"valor inválido para {t.rotulo}: {valor!r}")
@@ -197,11 +199,14 @@ def _criar(conn, id_sketch: str, tipo: str, valor: str, campos: Optional[dict], 
         conn.execute("""UPDATE sketch_entidades SET removido_em = NULL, removido_por = NULL, motivo_remocao = NULL,
                         lote_remocao = NULL WHERE id_sketch = ? AND node_id = ?""", (id_sketch, node_id))
         return {"node_id": node_id, "estado": "reativado"}
+    erros = tipos.validar_campos(t.chave, campos or {})
+    if erros:
+        raise ValueError("; ".join(erros))
     conn.execute(
         """INSERT INTO sketch_entidades (id_sketch, node_id, tipo, valor, rotulo, campos_json, origem, id_execucao,
-           criado_em, criado_por) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+           criado_em, criado_por, versao_tipo) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
         (id_sketch, node_id, t.chave, canon, rotulo or "", json.dumps(campos or {}, ensure_ascii=False),
-         origem, id_execucao, agora(), quem))
+         origem, id_execucao, agora(), quem, t.versao or None))
     return {"node_id": node_id, "estado": "novo"}
 
 
@@ -510,7 +515,7 @@ def estilo_no(tipo: str, aparencia: Optional[dict], is_hub: bool = False, tem_no
     from lcfo_dominio.icones import svg_no
     flag = ap.get("flag")
     cor_borda = FLAGS[flag] if flag else ("#FF7300" if is_hub else borda)
-    return {"image": svg_no(t.icone if t else "empresa", bg, borda, is_hub, ap.get("forma", "circulo"), FLAGS.get(flag, "")),
+    return {"image": svg_no(t.icone if t else "empresa", bg, borda, is_hub, ap.get("forma", t.contorno if t else "circulo"), FLAGS.get(flag, "")),
             "color": {"background": bg, "border": cor_borda}, "size": TAMANHOS_APARENCIA.get(ap.get("tamanho"), 26 if is_hub else 20),
             "borderWidth": 4 if flag else (3.5 if is_hub else 1.2), "flag": flag, "aparencia": ap, "tem_nota": bool(tem_nota)}
 
@@ -545,6 +550,9 @@ def anotar(id_sketch: str, node_id: str, *, nota: Optional[str] = None, aparenci
             t = tipos.tipo_do_id(node_id)
             if {c.nome for c in (t.campos if t else ()) if c.primario} & set(campos):
                 raise ValueError("o campo primário é a identidade: para mudá-lo, funda ou recrie a entidade")
+            erros_c = tipos.validar_campos(t.chave, campos) if t else []
+            if erros_c:
+                raise ValueError("; ".join(erros_c))
             atuais = json.loads((r["campos_json"] if r is not None else None) or "{}")
             sets.append("campos_json = ?"); vals.append(json.dumps({**atuais, **campos}, ensure_ascii=False)); det["campos"] = sorted(campos)
         if sets:
@@ -650,7 +658,7 @@ def _no_vis(r: sqlite3.Row) -> Dict[str, Any]:
         nome = campos.get("nome_titular", "")
         valor_fmt = t.formatar(r["valor"]) if t else r["valor"]
         cor = t.cor if t else ("#4A4A4A", "#767676")
-        no = {"label": t.rotular({"valor": r["valor"], "nome_titular": nome}) if t else r["valor"],
+        no = {"label": t.rotular({**campos, "valor": r["valor"], "nome_titular": nome}) if t else r["valor"],
               "title": f"{(t.rotulo if t else r['tipo'])}: {valor_fmt}" + (f"\n{nome}" if nome else ""),
               "shape": t.forma if t else "image", "size": 20, "degree": 1, "betweenness": 0.0, "community": 0,
               "valor": valor_fmt, "nome_titular": nome, "flag": None,
