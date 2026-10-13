@@ -180,9 +180,10 @@ async def test_add_pela_gaveta_foca_o_cpf_e_atualiza_a_lista(user: User) -> None
 
 # ------------------------------------------------------------------ item 4: remover, desfazer, lixeira
 def _limpar_rastro(sk: str, inicio: str) -> None:
+    """Apaga SÓ o que o teste criou (desde `inicio`): a suíte também roda na base real, com auditoria de verdade."""
     con = sqlite3.connect(database.DB_PATH)
-    for tab in ("sketch_entidades", "sketch_vinculos", "sketch_eventos"):
-        col = "quando" if tab == "sketch_eventos" else "criado_em"
+    for tab, col in (("sketch_entidades", "criado_em"), ("sketch_vinculos", "criado_em"), ("sketch_eventos", "quando"),
+                     ("sketch_posicoes", "atualizado_em")):
         con.execute(f"DELETE FROM {tab} WHERE id_sketch = ? AND {col} >= ?", (sk, inicio))
     con.commit(); con.close()
 

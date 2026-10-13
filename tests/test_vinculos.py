@@ -147,7 +147,7 @@ async def test_fundir_pela_interface_e_desfazer(user: User, mensagens) -> None:
         _limpar_rastro(sk, inicio)
         import sqlite3, database
         con = sqlite3.connect(database.DB_PATH)
-        con.execute("DELETE FROM sketch_aliases WHERE id_sketch = ?", (sk,))
+        con.execute("DELETE FROM sketch_aliases WHERE id_sketch = ? AND node_id_antigo IN ('PLACA_ZZZ9Z98', 'PLACA_ZZZ9Z99')", (sk,))
         con.commit(); con.close()
 
 
@@ -191,3 +191,37 @@ async def test_pivo_pela_folha_roda_fora_do_loop_e_desfaz(user: User, mensagens)
         con = sqlite3.connect(database.DB_PATH)
         con.execute("DELETE FROM sketch_execucoes WHERE id_sketch = ? AND iniciado_em >= ?", (sk, inicio))
         con.commit(); con.close()
+
+
+# ------------------------------------------------------------------ item 8: posições em lote
+async def test_posicoes_salvas_em_lote_sobrevivem_a_recarga(user: User, mensagens) -> None:
+    import sqlite3, database
+    from lcfo_ui.grafo import montar_payload_grafo
+    await _abrir_primeira_mesa(user)
+    ctx = _ctx_da_sessao(user)
+    sk, inicio = ctx.st.sketch_ativo_id, sketch_repo.agora()
+    chave = _chave_do_grafo(user)
+    a, b = _par_oficial()
+    if sketch_repo.carregar_posicoes(sk, "organico") or sketch_repo.carregar_posicoes(sk, "arvore"):
+        pytest.skip("o sketch real já tem posições arrumadas: o teste não mexe nelas")
+    try:
+        _enviar_do_iframe(user, chave, {"tipo": "save_positions", "layout": "organico", "rev": 3,
+                                        "posicoes": {a: {"x": 1234, "y": -567}, "tmp_x": {"x": 0, "y": 0}}})
+        await _esperar()
+        assert mensagens[-1] == {"type": "lcfo:positions_saved", "rev": 3}
+        assert sketch_repo.carregar_posicoes(sk, "organico") == {a: {"x": 1234.0, "y": -567.0, "fixado": False}}   # tmp_ não grava
+        cg = next(iter(ctx.st.contexto_grafo_ativo.values()))
+        p = cg["montar_payload"]("organico")
+        no = next(n for n in p["nodes"] if n["id"] == a)
+        assert (no["x"], no["y"]) == (1234, -567)                                   # a recarga preserva
+        assert any(e.get("datas") for e in p["edges"])                              # datas para o caminho cronológico
+
+        _enviar_do_iframe(user, chave, {"tipo": "pin_nodes", "layout": "arvore", "fixado": True, "posicoes": {b: {"x": 5, "y": 6}}})
+        _enviar_do_iframe(user, chave, {"tipo": "save_positions", "layout": "arvore", "rev": 4, "posicoes": {a: {"x": 9, "y": 9}}})
+        await _esperar()
+        _enviar_do_iframe(user, chave, {"tipo": "clear_layout_positions", "layout": "arvore"})          # "refazer tudo"
+        await _esperar()
+        assert sketch_repo.carregar_posicoes(sk, "arvore") == {b: {"x": 5.0, "y": 6.0, "fixado": True}}   # só o fixado fica
+        assert cg["montar_payload"]("arvore")["posicoes_por_layout"]["arvore"][b]["fixado"] is True
+    finally:
+        _limpar_rastro(sk, inicio)

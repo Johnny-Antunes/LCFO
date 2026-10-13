@@ -445,6 +445,30 @@ def salvar_posicoes(id_sketch: str, layout: str, posicoes: Dict[str, Dict[str, f
     return len(posicoes)
 
 
+def fixar(id_sketch: str, posicoes: Dict[str, Dict[str, float]], layout: str, fixado: bool, quem: Optional[str] = None) -> int:
+    """Nó fixado é ignorado pelo relayout (grava a posição atual junto)."""
+    for p in posicoes.values():
+        p["fixado"] = bool(fixado)
+    ts = agora()
+    with transacao() as conn:
+        conn.executemany(
+            """INSERT INTO sketch_posicoes (id_sketch, node_id, layout, x, y, fixado, atualizado_em) VALUES (?,?,?,?,?,?,?)
+               ON CONFLICT(id_sketch, node_id, layout) DO UPDATE SET x = excluded.x, y = excluded.y, fixado = excluded.fixado,
+               atualizado_em = excluded.atualizado_em""",
+            [(id_sketch, nid, layout, float(p["x"]), float(p["y"]), int(bool(fixado)), ts) for nid, p in posicoes.items()])
+        registrar_evento(conn, id_sketch, "fixar" if fixado else "soltar", "layout", layout, {"nos": _lista_curta(list(posicoes))}, quem)
+    return len(posicoes)
+
+
+def limpar_posicoes(id_sketch: str, layout: str, manter_fixados: bool = True, quem: Optional[str] = None) -> int:
+    """'Refazer tudo': apaga as posições salvas do layout (as fixadas ficam)."""
+    with transacao() as conn:
+        n = conn.execute(f"DELETE FROM sketch_posicoes WHERE id_sketch = ? AND layout = ?{' AND fixado = 0' if manter_fixados else ''}",
+                         (id_sketch, layout)).rowcount
+        registrar_evento(conn, id_sketch, "refazer_layout", "layout", layout, {"n": n}, quem)
+    return n
+
+
 def carregar_posicoes(id_sketch: str, layout: str) -> Dict[str, Dict[str, float]]:
     conn = database.get_db_connection()
     try:
@@ -501,6 +525,9 @@ def _aresta_vis(r: sqlite3.Row) -> Dict[str, Any]:
                         "from": {"enabled": r["direcao"] == "para_de", "scaleFactor": 0.5, "type": "arrow"}}}
     elif r["rotulo"]:
         e["label"] = r["rotulo"]
+    if r["data_ref"]:
+        e["datas"] = [r["data_ref"]]                 # o caminho cronológico do Find Path usa a data de referência
+    e.setdefault("ocorrencias", r["n_ocorrencias"] or 1)
     e.update({"id": r["id"], "from": r["de_id"], "to": r["para_id"], "origem": r["origem"], "situacao": r["situacao"],
               "rotulo": r["rotulo"] or "", "direcao": r["direcao"], "data_ref": r["data_ref"] or "",
               "confianca": r["confianca"], "observacao": r["observacao"] or "", "ref_oficial": r["ref_oficial"] or ""})

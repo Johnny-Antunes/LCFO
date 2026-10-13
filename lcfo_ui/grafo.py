@@ -12,7 +12,7 @@ from typing import Any, Dict, Optional
 
 from nicegui import app, ui
 
-from lcfo_dominio import pivos, tipos
+from lcfo_dominio import pivos, sketch_repo, tipos
 from lcfo_ui import overlay
 from lcfo_ui.config import FONT_PADRAO, ESPACAMENTO_PADRAO
 from lcfo_ui.servicos import carregar_posicoes_layout_caso, processar_subgrafo_caso, processar_grafo_dataframe_em_cache
@@ -179,7 +179,7 @@ def montar_payload_grafo(st: SessionState, identificador_caso, tem_cluster, clus
         )
         hub_id = cluster_obj["hub_id"]
         if layout_ativo == "arvore":
-            pos_banco = carregar_posicoes_layout_caso(chave_layout_efetiva, layout_tipo="arvore")
+            pos_banco = carregar_posicoes_layout_caso(chave_layout_efetiva, layout_tipo="arvore")    # legado (antes do item 8)
             if pos_banco:
                 for n in vis_nodes:
                     if n["id"] in pos_banco:
@@ -197,8 +197,23 @@ def montar_payload_grafo(st: SessionState, identificador_caso, tem_cluster, clus
     ids_arestas = {e.get("id") for e in vis_edges if e.get("id")}
     vis_edges = vis_edges + [e for eid, e in balde["edges"].items() if eid not in ids_arestas]
 
+    # Posições arrumadas à mão (todos os layouts) ficam em sketch_posicoes e vencem as calculadas.
+    posicoes_por_layout: Dict[str, Dict[str, Any]] = {}
+    if identificador_caso and identificador_caso != "DESCOBERTA":
+        for lay in ("organico", "arvore", "leque"):
+            pos = sketch_repo.carregar_posicoes(identificador_caso, lay)
+            if pos:
+                posicoes_por_layout[lay] = pos
+        for n in vis_nodes:
+            p = posicoes_por_layout.get(layout_ativo, {}).get(n["id"])
+            if p:
+                n["x"], n["y"] = p["x"], p["y"]
+                if p.get("fixado"):
+                    n["fixado"] = True
+
     payload = {
         "nodes": vis_nodes, "edges": vis_edges, "hub_id": hub_id,
+        "posicoes_por_layout": posicoes_por_layout,
         "target_node_id": st.entidade_foco or "", "layout_ativo": layout_ativo,
         "base_font_size": FONT_PADRAO,
         # Registro de tipos (chave, rótulo, cor, ícone): o iframe monta filtros e legenda a partir dele.

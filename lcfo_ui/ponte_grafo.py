@@ -11,7 +11,7 @@ from nicegui import ui
 
 from lcfo_ui.config import TEM_ENRICH_ENGINE, enriquecer_entidade_local
 from lcfo_ui.servicos import resetar_layout_caso, salvar_posicoes_layout_caso
-from lcfo_dominio import pivos
+from lcfo_dominio import pivos, sketch_repo
 from lcfo_ui import fusao_ui, lixeira, overlay, pivos_ui, quick_add, vinculos
 
 from typing import TYPE_CHECKING
@@ -31,10 +31,35 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
             return
         alvo_reset = contexto.get("chave_layout") or contexto["identificador_caso"]
         resetar_layout_caso(alvo_reset)
+        # "Refazer tudo" no orgânico: as posições arrumadas à mão também saem (as fixadas ficam)
+        sketch_repo.limpar_posicoes(contexto["identificador_caso"], "organico")
         st.layout_por_caso[contexto["identificador_caso"]] = "organico"
         novo_payload = contexto["montar_payload"]("organico")
         contexto["grafo"].enviar_atualizacao(novo_payload)
         ui.notify("Layout recalculado (Orgânico).")
+
+    def tratar_salvar_posicoes(valor: Dict[str, Any], contexto: Dict[str, Any]):
+        """Lote de posições (só o que mudou), 1,2 s depois do último arraste. Responde ao indicador."""
+        identificador = contexto["identificador_caso"]
+        rev = valor.get("rev")
+        if identificador == overlay.DESCOBERTA:
+            contexto["grafo"].enviar_mensagem({"type": "lcfo:positions_saved", "rev": rev, "ignorado": True})
+            return
+        posicoes = {str(k): {"x": float(v["x"]), "y": float(v["y"])} for k, v in (valor.get("posicoes") or {}).items()
+                    if not str(k).startswith(("tmp_", "draft_"))}
+        try:
+            sketch_repo.salvar_posicoes(identificador, valor.get("layout") or "organico", posicoes)
+            contexto["grafo"].enviar_mensagem({"type": "lcfo:positions_saved", "rev": rev})
+        except Exception as e:
+            contexto["grafo"].enviar_mensagem({"type": "lcfo:positions_saved", "rev": rev, "erro": str(e)[:200]})
+
+    def tratar_fixar(valor: Dict[str, Any], contexto: Dict[str, Any]):
+        identificador = contexto["identificador_caso"]
+        if identificador == overlay.DESCOBERTA:
+            ui.notify("Na descoberta as posições não são salvas: promova a caso.", type="warning")
+            return
+        posicoes = {str(k): {"x": float(v["x"]), "y": float(v["y"])} for k, v in (valor.get("posicoes") or {}).items()}
+        sketch_repo.fixar(identificador, posicoes, valor.get("layout") or "organico", bool(valor.get("fixado")))
 
     def tratar_enrich(valor: Dict[str, Any], contexto: Dict[str, Any]):
         if not TEM_ENRICH_ENGINE:
@@ -106,6 +131,12 @@ def instalar_receptor_grafo(ctx: "Pagina") -> None:
             if posicoes and layout == "arvore":
                 alvo_salvar = contexto.get("chave_layout") or contexto["identificador_caso"]
                 salvar_posicoes_layout_caso(alvo_salvar, posicoes, layout_tipo="arvore")
+        elif tipo_ev == "save_positions":
+            tratar_salvar_posicoes(valor, contexto)
+        elif tipo_ev == "pin_nodes":
+            tratar_fixar(valor, contexto)
+        elif tipo_ev == "clear_layout_positions" and contexto["identificador_caso"] != overlay.DESCOBERTA:
+            sketch_repo.limpar_posicoes(contexto["identificador_caso"], valor.get("layout") or "arvore")
         elif tipo_ev == "reset_layout_request":
             tratar_reset_layout(valor, contexto)
         elif tipo_ev == "enrich_request":

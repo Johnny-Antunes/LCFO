@@ -392,6 +392,26 @@
         .qa-chip.ativo { border-color: var(--primary); background: rgba(255,115,0,0.14); }
         .qa-dica { margin-top: 6px; font-size: 10px; color: var(--text-muted); }
         .qa-dica.alerta { color: #C9A66B; }
+        /* Indicador de salvamento: ocioso, pendente, salvando, salvo, erro (clicar em erro tenta de novo). */
+        .indicador-salvo { display: inline-flex; align-items: center; gap: 5px; font-size: 10px; color: var(--text-muted); padding: 0 6px; min-width: 14px; }
+        .indicador-salvo::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--border); }
+        .indicador-salvo[data-estado="ocioso"]::after { content: ""; }
+        .indicador-salvo[data-estado="pendente"]::before { background: #C9A66B; }
+        .indicador-salvo[data-estado="pendente"]::after { content: "pendente"; }
+        .indicador-salvo[data-estado="salvando"]::before { background: var(--primary); animation: pulsar .8s infinite alternate; }
+        .indicador-salvo[data-estado="salvando"]::after { content: "salvando…"; }
+        .indicador-salvo[data-estado="salvo"]::before { background: #6FA98A; }
+        .indicador-salvo[data-estado="salvo"]::after { content: "salvo"; }
+        .indicador-salvo[data-estado="erro"]::before { background: #C0625F; }
+        .indicador-salvo[data-estado="erro"]::after { content: "erro — tentar de novo"; color: #E0684F; }
+        .indicador-salvo[data-estado="erro"] { cursor: pointer; }
+        @keyframes pulsar { from { opacity: .35; } to { opacity: 1; } }
+        .relayout-menu { position: absolute; z-index: 30; right: 14px; top: calc(var(--seguro-topo) + 58px); display: none; min-width: 230px; }
+        .path-modos { display: flex; gap: 2px; margin: 6px 0 2px; }
+        .path-modos button { flex: 1; font-size: 10px; border: 1px solid var(--border); background: none; color: var(--text-muted); border-radius: 5px; padding: 3px 0; cursor: pointer; }
+        .path-modos button.ativo { border-color: var(--primary); color: var(--primary); background: rgba(255,115,0,.12); }
+        .path-nav { display: flex; align-items: center; justify-content: space-between; font-size: 10px; color: var(--text-muted); margin: 2px 0 4px; }
+        .path-nav button { background: none; border: 0; color: var(--text); cursor: pointer; font-size: 13px; }
         .ctx-subtitulo { font-size: 9px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); padding: 4px 10px 2px; }
         .ctx-item .ctx-param { margin-left: auto; color: var(--text-muted); display: inline-flex; }
         .filtro-exec { position: absolute; z-index: 30; left: 50%; transform: translateX(-50%); top: calc(var(--seguro-topo) + 14px);
@@ -476,6 +496,7 @@
 </head>
 <body>
     <div class="top-right-controls">
+        <span id="indicador-salvo" class="indicador-salvo" data-estado="ocioso" onclick="tentarSalvarDeNovo()" data-tip="Salvamento"></span>
         <button class="tr-btn active" id="btn-dock-filter" onclick="toggleFilterPopover()" data-tip="Filtrar Camadas">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
         </button>
@@ -493,9 +514,16 @@
                 <div class="export-item" onclick="exportHTML()">Exportar como HTML (Completo)</div>
             </div>
         </div>
-        <button class="tr-btn" onclick="resetarOuRecalcularLayout()" data-tip="Recalcular Layout">
+        <button class="tr-btn" onclick="toggleMenuRelayout()" data-tip="Recalcular Layout">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
         </button>
+    </div>
+
+    <div id="relayout-menu" class="search-panel relayout-menu">
+        <div class="filter-popover-title">Recalcular layout</div>
+        <div class="ctx-item" onclick="recalcularLayout(false)">Só quem não tem posição <span style="margin-left:auto; color:var(--text-muted); font-size:9px;">padrão</span></div>
+        <div class="ctx-item" onclick="recalcularLayout(true)">Refazer tudo…</div>
+        <div class="qa-dica">Nós fixados nunca são movidos.</div>
     </div>
 
     <div id="filter-popover" class="search-panel" style="display:none; top:calc(var(--seguro-topo) + 58px); right:14px; left:auto; width:220px;">
@@ -539,7 +567,10 @@
         <button class="rail-btn active" id="rail-organico" onclick="changeLayout('organico')" data-tip="Força Orgânica">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><path d="M12 9V5m0 14v-4m-3-3H5m14 0h-4"/></svg>
         </button>
-        <button class="rail-btn" id="rail-arvore" onclick="solicitarHierarchyLayout()" data-tip="Hierarquia (Tree)">
+        <button class="rail-btn" id="rail-leque" onclick="changeLayout('leque', false)" data-tip="Leque compacto">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2.5"/><circle cx="12" cy="3.5" r="1.6"/><circle cx="19.4" cy="8" r="1.6"/><circle cx="19.4" cy="16" r="1.6"/><circle cx="4.6" cy="8" r="1.6"/><circle cx="4.6" cy="16" r="1.6"/><path d="M12 9.5V5.1M14.2 10.8l3.8-2M14.2 13.2l3.8 2M9.8 10.8l-3.8-2M9.8 13.2l-3.8 2"/></svg>
+        </button>
+        <button class="rail-btn" id="rail-arvore" onclick="changeLayout('arvore', false)" data-tip="Hierarquia (Tree)">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="4" rx="1"/><rect x="4" y="17" width="6" height="4" rx="1"/><rect x="14" y="17" width="6" height="4" rx="1"/><path d="M12 7v5m-5 5v-2a3 3 0 0 1 3-3h4a3 3 0 0 1 3 3v2"/></svg>
         </button>
     </div>
@@ -559,6 +590,12 @@
             <span style="font-size:12px; font-weight:700; color:var(--text);" id="path-header-count">Path (0 nodes)</span>
             <button style="background:transparent; border:none; color:var(--text-muted); cursor:pointer; font-size:14px;" onclick="fecharPathPanel()">&times;</button>
         </div>
+        <div class="path-modos" id="path-modos">
+            <button data-modo="menor" class="ativo" onclick="trocarModoCaminho('menor')" title="Menor número de saltos">Menor</button>
+            <button data-modo="cronologico" onclick="trocarModoCaminho('cronologico')" title="Só avança por vínculos com data igual ou posterior">Cronológico</button>
+            <button data-modo="ponderado" onclick="trocarModoCaminho('ponderado')" title="Prefere vínculos com mais ocorrências">Ponderado</button>
+        </div>
+        <div class="path-nav" id="path-nav" style="display:none;"><button onclick="navegarCaminho(-1)">‹</button><span id="path-nav-txt"></span><button onclick="navegarCaminho(1)">›</button></div>
         <div class="path-body" id="path-body-content"></div>
     </div>
 
@@ -585,6 +622,164 @@
     <div id="minimap-container" class="minimap-container">
         <canvas id="minimap-canvas" width="160" height="120"></canvas>
     </div>
+
+
+    <!-- Worker do grafo (layout e caminho fora da thread principal). Fica EMBUTIDO e é carregado
+         por Blob: assim também funciona no HTML exportado aberto por file://, onde um worker em
+         arquivo separado não carrega. Sem dependências. -->
+    <script type="text/js-worker" id="grafo-worker-src">
+    'use strict';
+    function adjacencia(nos, arestas) {
+        const adj = new Map(nos.map(n => [n.id, []]));
+        arestas.forEach(a => { if (adj.has(a[0]) && adj.has(a[1]) && a[0] !== a[1]) { adj.get(a[0]).push(a); adj.get(a[1]).push(a); } });
+        return adj;
+    }
+    const outro = (a, id) => a[0] === id ? a[1] : a[0];
+
+    // Árvore (o layout de níveis que antes rodava na thread principal).
+    function layoutArvore(nos, arestas, hub) {
+        const adj = adjacencia(nos, arestas), niveis = new Map(), pos = {};
+        const raiz = hub && adj.has(hub) ? hub : (nos[0] && nos[0].id);
+        if (raiz === undefined) return pos;
+        const fila = [raiz]; niveis.set(raiz, 0);
+        while (fila.length) { const u = fila.shift(); adj.get(u).forEach(a => { const v = outro(a, u); if (!niveis.has(v)) { niveis.set(v, niveis.get(u) + 1); fila.push(v); } }); }
+        const grupos = new Map();
+        nos.forEach(n => { const l = niveis.has(n.id) ? niveis.get(n.id) : 1; if (!grupos.has(l)) grupos.set(l, []); grupos.get(l).push(n.id); });
+        let y = -180;
+        const max = Math.max(0, ...grupos.keys());
+        for (let l = 0; l <= max; l++) {
+            const ids = grupos.get(l) || []; if (!ids.length) continue;
+            if (l === 0) { ids.forEach(id => { pos[id] = { x: 0, y }; }); y += 160; continue; }
+            const cols = ids.length <= 12 ? ids.length : Math.min(22, Math.max(8, Math.ceil(Math.sqrt(ids.length * 1.4))));
+            const linhas = Math.ceil(ids.length / cols);
+            for (let r = 0; r < linhas; r++) {
+                const linha = ids.slice(r * cols, (r + 1) * cols), x0 = -((linha.length - 1) * 160) / 2;
+                linha.forEach((id, c) => { pos[id] = { x: Math.round(x0 + c * 160), y: Math.round(y + r * 80) }; });
+            }
+            y += linhas * 80 + 140;
+        }
+        return pos;
+    }
+
+    // Leque compacto (como o do i2): por componente, o nó de maior grau no centro e a árvore BFS
+    // em leque radial — cada ramo recebe um ângulo proporcional às folhas que carrega; o raio
+    // cresce com o comprimento dos rótulos. Componentes lado a lado, das maiores para as menores.
+    function layoutLeque(nos, arestas, rotulos) {
+        const adj = adjacencia(nos, arestas), visto = new Set(), comps = [];
+        nos.forEach(n => {
+            if (visto.has(n.id)) return;
+            const c = [], f = [n.id]; visto.add(n.id);
+            while (f.length) { const u = f.pop(); c.push(u); adj.get(u).forEach(a => { const v = outro(a, u); if (!visto.has(v)) { visto.add(v); f.push(v); } }); }
+            comps.push(c);
+        });
+        comps.sort((a, b) => b.length - a.length);
+        const pos = {}, larguraRot = id => Math.min(160, 30 + 6 * ((rotulos[id] || '').length));
+        let cursorX = 0, cursorY = 0, alturaLinha = 0;
+        const LARGURA_MAX = 6000;
+        comps.forEach(c => {
+            const centro = c.reduce((m, id) => adj.get(id).length > adj.get(m).length ? id : m, c[0]);
+            const pai = new Map([[centro, null]]), filhos = new Map(c.map(id => [id, []])), prof = new Map([[centro, 0]]), ordem = [centro];
+            for (let i = 0; i < ordem.length; i++) {
+                const u = ordem[i];
+                adj.get(u).forEach(a => { const v = outro(a, u); if (!pai.has(v)) { pai.set(v, u); prof.set(v, prof.get(u) + 1); filhos.get(u).push(v); ordem.push(v); } });
+            }
+            const folhas = new Map();
+            for (let i = ordem.length - 1; i >= 0; i--) { const u = ordem[i]; const fs = filhos.get(u); folhas.set(u, fs.length ? fs.reduce((s, v) => s + folhas.get(v), 0) : 1); }
+            const raioNivel = new Map(), qtdNivel = new Map();
+            ordem.forEach(id => { const p = prof.get(id); raioNivel.set(p, Math.max(raioNivel.get(p) || 0, larguraRot(id))); qtdNivel.set(p, (qtdNivel.get(p) || 0) + 1); });
+            const raio = new Map([[0, 0]]);
+            let acc = 0;
+            for (let p = 1; raioNivel.has(p); p++) {
+                acc += 70 + raioNivel.get(p - 1) * 0.5 + raioNivel.get(p) * 0.5;
+                acc = Math.max(acc, qtdNivel.get(p) * 46 / (2 * Math.PI));     // espaço no anel para todos os nós do nível
+                raio.set(p, acc);
+            }
+            const local = { [centro]: { x: 0, y: 0 } };
+            const ang = new Map([[centro, [0, 2 * Math.PI]]]);
+            ordem.forEach(u => {
+                const [a0, a1] = ang.get(u), fs = filhos.get(u), total = folhas.get(u) || 1;
+                let a = a0;
+                fs.forEach(v => {
+                    const span = (a1 - a0) * folhas.get(v) / total, meio = a + span / 2, r = raio.get(prof.get(v));
+                    local[v] = { x: r * Math.cos(meio), y: r * Math.sin(meio) };
+                    ang.set(v, [a, a + span]); a += span;
+                });
+            });
+            const R = (raio.get(Math.max(...prof.values())) || 0) + 80;
+            if (cursorX + 2 * R > LARGURA_MAX && cursorX > 0) { cursorX = 0; cursorY += alturaLinha + 80; alturaLinha = 0; }
+            c.forEach(id => { pos[id] = { x: Math.round(cursorX + R + local[id].x), y: Math.round(cursorY + R + local[id].y) }; });
+            cursorX += 2 * R + 80; alturaLinha = Math.max(alturaLinha, 2 * R);
+        });
+        return pos;
+    }
+
+    // Menor por saltos: BFS com todos os predecessores (empates devolvem todos os caminhos mínimos).
+    function menores(adj, ini, fim, limite) {
+        const dist = new Map([[ini, 0]]), pred = new Map([[ini, []]]), fila = [ini];
+        while (fila.length) {
+            const u = fila.shift(); if (u === fim) continue;
+            adj.get(u).forEach(a => {
+                const v = outro(a, u);
+                if (!dist.has(v)) { dist.set(v, dist.get(u) + 1); pred.set(v, [u]); fila.push(v); }
+                else if (dist.get(v) === dist.get(u) + 1) pred.get(v).push(u);
+            });
+        }
+        if (!dist.has(fim)) return [];
+        const out = [], pilha = [[fim]];
+        while (pilha.length && out.length < limite) {
+            const c = pilha.pop(), u = c[0];
+            if (u === ini) { out.push(c); continue; }
+            pred.get(u).forEach(p => pilha.push([p, ...c]));
+        }
+        return out;
+    }
+
+    function dijkstra(adj, ini, fim, custo, aceitar) {
+        const d = new Map([[ini, aceitar ? '' : 0]]), prev = new Map(), viaData = new Map(), feitos = new Set();
+        const menor = (a, b) => aceitar ? a < b : a < b;
+        while (true) {
+            let u = null;
+            d.forEach((val, k) => { if (!feitos.has(k) && (u === null || menor(val, d.get(u)))) u = k; });
+            if (u === null || u === fim) break;
+            feitos.add(u);
+            adj.get(u).forEach(a => {
+                const v = outro(a, u); if (feitos.has(v)) return;
+                if (aceitar) {                                       // cronológico: chegada mais cedo, datas não decrescentes
+                    const dt = (a[3] || []).find(x => x >= d.get(u));
+                    if (dt === undefined) return;
+                    if (!d.has(v) || dt < d.get(v)) { d.set(v, dt); prev.set(v, u); viaData.set(v, dt); }
+                } else {
+                    const nd = d.get(u) + custo(a);
+                    if (!d.has(v) || nd < d.get(v)) { d.set(v, nd); prev.set(v, u); }
+                }
+            });
+        }
+        if (!d.has(fim)) return null;
+        const c = [fim], datas = [];
+        while (c[0] !== ini) { if (aceitar) datas.unshift(viaData.get(c[0])); c.unshift(prev.get(c[0])); }
+        return { caminho: c, datas };
+    }
+
+    self.onmessage = function(ev) {
+        const m = ev.data, t0 = performance.now();
+        let res = {};
+        if (m.tipo === 'layout') {
+            res.posicoes = m.algoritmo === 'leque' ? layoutLeque(m.nos, m.arestas, m.rotulos || {}) : layoutArvore(m.nos, m.arestas, m.hub);
+        } else if (m.tipo === 'caminho') {
+            const adj = adjacencia(m.nos, m.arestas);
+            if (!adj.has(m.inicio) || !adj.has(m.fim)) res.caminhos = [];
+            else if (m.modo === 'cronologico') {
+                const r = dijkstra(adj, m.inicio, m.fim, null, true);
+                res.caminhos = r ? [r.caminho] : []; res.datas = r ? r.datas : [];
+            } else if (m.modo === 'ponderado') {
+                const r = dijkstra(adj, m.inicio, m.fim, a => 1 / Math.max(1, a[2] || 1), false);
+                res.caminhos = r ? [r.caminho] : [];
+            } else res.caminhos = menores(adj, m.inicio, m.fim, 20);
+        }
+        res.id = m.id; res.ms = Math.round(performance.now() - t0);
+        self.postMessage(res);
+    };
+    </script>
 
     <div id="filtro-exec" class="filtro-exec"><span id="filtro-exec-txt"></span><button onclick="limparFiltroExecucao()" title="Mostrar tudo">×</button></div>
 
@@ -641,6 +836,7 @@
         <!-- Nó trazido pelo analista (Enrich/Add/manual): sai para a lixeira. Nó oficial (blacklist): só Isolar. -->
         <div class="ctx-item ctx-perigo" id="ctx-remover-no" onclick="ctxRemoverNo()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg> Remover do sketch…</div>
         <div class="ctx-item" id="ctx-isolar-no" onclick="ctxIsolarNoOficial()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg> Isolar nó (ocultar do sketch)…</div>
+        <div class="ctx-item" id="ctx-fixar" onclick="const i=contextMenuNodeId; ocultarTodosMenusContexto(); if (i) alternarFixado(i);"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17v5M9 3h6l-1 6 4 4H6l4-4z"/></svg> <span id="ctx-fixar-txt">Fixar posição</span></div>
         <div id="ctx-pivos"></div>
         <div class="ctx-item" onclick="ctxEnrich()" style="color:var(--primary); font-weight:700;"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg> Enriquecer Vínculos (Enrich)</div>
     </div>
@@ -692,15 +888,15 @@
     <div id="modal-confirm-hierarchy" class="modal-backdrop" style="display:none;">
         <div class="modal-card">
             <div class="modal-header">
-                <span class="modal-title">Apply hierarchy layout?</span>
+                <span class="modal-title" id="modal-relayout-titulo">Refazer o layout?</span>
                 <button class="modal-close" onclick="fecharModalHierarchy()">&times;</button>
             </div>
             <div class="modal-body">
-                This will reset all node positions and regenerate them using the hierarchical layout algorithm. Current positions will be lost.
+                <span id="modal-relayout-corpo">As posições arrumadas à mão neste layout serão descartadas e recalculadas. Nós fixados ficam onde estão.</span>
             </div>
             <div class="modal-footer">
-                <button class="modal-btn-cancel" onclick="fecharModalHierarchy()">Cancel</button>
-                <button class="modal-btn-continue" onclick="confirmarHierarchyLayout()">Continue</button>
+                <button class="modal-btn-cancel" onclick="fecharModalHierarchy()">Cancelar</button>
+                <button class="modal-btn-continue" onclick="confirmarHierarchyLayout()">Refazer tudo</button>
             </div>
         </div>
     </div>
@@ -740,6 +936,7 @@
 
     <script>
         function sendValueToStreamlit(value) {
+            if (value && typeof ESCRITAS !== 'undefined' && ESCRITAS.has(value.tipo)) definirSalvamento('salvando');
             window.parent.postMessage({ isStreamlitMessage: true, type: "streamlit:setComponentValue", value: value, dataType: "json" }, "*");
         }
         function setFrameHeightStreamlit(height) {
@@ -1446,38 +1643,46 @@
             badge.style.display = (selectedNodesQueue.length === 2) ? 'flex' : 'none';
         }
 
-        function executarFindPath() {
-            if (selectedNodesQueue.length < 2) {
+        // Find Path no worker: menor (todos os mínimos), cronológico (datas não decrescentes) e ponderado.
+        let modoCaminho = 'menor', resultadoCaminho = null, idxCaminho = 0;
+        function trocarModoCaminho(modo) {
+            modoCaminho = modo;
+            document.querySelectorAll('#path-modos button').forEach(b => b.classList.toggle('ativo', b.dataset.modo === modo));
+            if (resultadoCaminho) executarFindPath(resultadoCaminho.inicio, resultadoCaminho.fim);
+        }
+        function navegarCaminho(d) {
+            if (!resultadoCaminho || !resultadoCaminho.caminhos.length) return;
+            idxCaminho = (idxCaminho + d + resultadoCaminho.caminhos.length) % resultadoCaminho.caminhos.length;
+            mostrarCaminho();
+        }
+
+        async function executarFindPath(inicio, fim) {
+            if (!inicio && selectedNodesQueue.length < 2) {
                 alert("Selecione 2 nós no grafo (ou marque 2 na lista de Entities) antes de traçar a rota.");
                 return;
             }
-            const startNodeId = selectedNodesQueue[selectedNodesQueue.length - 2];
-            const endNodeId = selectedNodesQueue[selectedNodesQueue.length - 1];
-
-            const queue = [[startNodeId]];
-            const visited = new Set([startNodeId]);
-            let foundPath = null;
-
-            while (queue.length > 0) {
-                const path = queue.shift();
-                const node = path[path.length - 1];
-                if (node === endNodeId) {
-                    foundPath = path;
-                    break;
-                }
-                (adjacencySimples.get(node) || []).forEach(nx => {
-                    if (!visited.has(nx)) {
-                        visited.add(nx);
-                        queue.push([...path, nx]);
-                    }
-                });
-            }
-
-            if (!foundPath) {
-                alert("Nenhum caminho relacional localizado entre os 2 nós.");
+            const startNodeId = inicio || selectedNodesQueue[selectedNodesQueue.length - 2];
+            const endNodeId = fim || selectedNodesQueue[selectedNodesQueue.length - 1];
+            const r = await pedirWorker({
+                tipo: 'caminho', modo: modoCaminho, inicio: startNodeId, fim: endNodeId,
+                nos: rawNodes.map(n => ({ id: n.id })),
+                arestas: rawEdges.map(e => [e.from, e.to, e.ocorrencias || 1, (e.datas || []).slice().sort()]),
+            });
+            resultadoCaminho = { ...r, inicio: startNodeId, fim: endNodeId }; idxCaminho = 0;
+            if (!r.caminhos.length) {
+                document.getElementById('path-finder-panel').style.display = 'flex';
+                document.getElementById('path-header-count').innerText = 'Sem caminho';
+                document.getElementById('path-nav').style.display = 'none';
+                document.getElementById('path-body-content').innerHTML = `<div style="font-size:11px; color:var(--text-muted); padding:8px;">${
+                    modoCaminho === 'cronologico' ? 'Nenhum caminho com datas não decrescentes entre os 2 nós.' : 'Nenhum caminho relacional entre os 2 nós.'}</div>`;
                 return;
             }
+            mostrarCaminho();
+        }
 
+        function mostrarCaminho() {
+            const foundPath = resultadoCaminho.caminhos[idxCaminho];
+            const datas = resultadoCaminho.datas || [];
             const pathSet = new Set(foundPath);
             pathHighlightActive = true;
             currentHighlightId = null;
@@ -1493,14 +1698,16 @@
             const panel = document.getElementById('path-finder-panel');
             const headerCount = document.getElementById('path-header-count');
             const bodyContent = document.getElementById('path-body-content');
-
+            const nav = document.getElementById('path-nav');
+            const k = resultadoCaminho.caminhos.length;
+            nav.style.display = k > 1 ? 'flex' : 'none';
+            document.getElementById('path-nav-txt').textContent = `caminho ${idxCaminho + 1} de ${k}${k >= 20 ? '+' : ''} (mínimos)`;
             headerCount.innerText = `Path (${foundPath.length} nodes)`;
             bodyContent.innerHTML = "";
 
             foundPath.forEach((nid, idx) => {
                 const nObj = nodeIndexMap.get(nid);
                 const cor = nObj && nObj.color ? (nObj.color.background || nObj.color) : '#FF7300';
-
                 const btn = document.createElement('button');
                 btn.className = 'path-node-btn';
                 btn.onclick = () => network.focus(nid, { scale: 1.2, animation: { duration: 350 } });
@@ -1512,19 +1719,17 @@
                     </div>
                 `;
                 bodyContent.appendChild(btn);
-
                 if (idx < foundPath.length - 1) {
                     const nextId = foundPath[idx + 1];
                     const edgeObj = rawEdges.find(e => (e.from === nid && e.to === nextId) || (e.from === nextId && e.to === nid));
-                    const edgeLabel = edgeObj ? (edgeObj.label || edgeObj.title || 'Vínculo') : 'Vínculo';
-
+                    let edgeLabel = edgeObj ? (edgeObj.label || edgeObj.rotulo || edgeObj.title || 'Vínculo') : 'Vínculo';
+                    if (modoCaminho === 'cronologico' && datas[idx]) edgeLabel = `${datas[idx]} · ${edgeLabel}`;
                     const line = document.createElement('div');
                     line.className = 'path-edge-line';
                     line.innerHTML = `<span style="border-left:1px solid var(--border); height:12px; margin-right:4px;"></span> &darr; ${edgeLabel}`;
                     bodyContent.appendChild(line);
                 }
             });
-
             panel.style.display = 'flex';
             network.fit({ nodes: foundPath, animation: { duration: 350 }, padding: 80 });
         }
@@ -1609,6 +1814,7 @@
                 document.getElementById('ctx-remover-no').style.display = doAnalista ? '' : 'none';
                 document.getElementById('ctx-isolar-no').style.display = doAnalista ? 'none' : '';
                 montarMenuPivos(nodeObj);
+                document.getElementById('ctx-fixar-txt').textContent = (nodeObj && nodeObj.fixado) ? 'Soltar posição' : 'Fixar posição';
                 calcularPosicaoSeguraMenu(document.getElementById('ctx-node-menu'), domX, domY, 'block');
                 return;
             }
@@ -2278,7 +2484,7 @@
 
         function marcarLayoutAtivo(mode) {
             currentLayoutMode = mode;
-            ['organico', 'arvore'].forEach(m => { const el = document.getElementById(`rail-${m}`); if (el) el.classList.toggle('active', m === mode); });
+            ['organico', 'arvore', 'leque'].forEach(m => { const el = document.getElementById(`rail-${m}`); if (el) el.classList.toggle('active', m === mode); });
         }
 
         function aplicarCurvaturaECoresArestas(edges) {
@@ -2332,128 +2538,141 @@
             });
         }
 
-        function solicitarHierarchyLayout() {
-            document.getElementById('modal-confirm-hierarchy').style.display = 'flex';
+        // ---------------------------------------------------------------- worker do grafo (item 8)
+        let workerGrafo = null, seqWorker = 0;
+        const esperas = new Map(), ultimoPedido = {};
+        function obterWorker() {
+            if (workerGrafo) return workerGrafo;
+            const src = document.getElementById('grafo-worker-src').textContent;
+            workerGrafo = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+            workerGrafo.onmessage = ev => { const r = esperas.get(ev.data.id); if (r) { esperas.delete(ev.data.id); r(ev.data); } };
+            return workerGrafo;
         }
-
-        function fecharModalHierarchy() {
-            document.getElementById('modal-confirm-hierarchy').style.display = 'none';
-        }
-
-        function confirmarHierarchyLayout() {
-            fecharModalHierarchy();
-            const overlay = document.getElementById('loading-overlay');
-            if (overlay) overlay.style.display = 'flex';
-
-            requestAnimationFrame(() => {
-                setTimeout(() => {
-                    changeLayout('arvore', true);
-                    if (overlay) overlay.style.display = 'none';
-                }, 50);
+        /** Pede ao worker; um pedido novo do mesmo tipo invalida o anterior (o resultado velho é ignorado). */
+        function pedirWorker(msg) {
+            const id = ++seqWorker; ultimoPedido[msg.tipo] = id;
+            return new Promise(resolve => {
+                esperas.set(id, r => { if (ultimoPedido[msg.tipo] === id) resolve(r); });
+                obterWorker().postMessage({ ...msg, id });
             });
         }
 
-        function changeLayout(mode, forcarRegenerar = true) {
+        // Posições salvas por layout (vindas do Python) e nós fixados (o relayout não move).
+        let posicoesPorLayout = {};
+        function fixadosDe(mode) { return Object.entries(posicoesPorLayout[mode] || {}).filter(([, p]) => p.fixado); }
+
+        async function changeLayout(mode, forcarRegenerar = true) {
             marcarLayoutAtivo(mode);
             if (!network) return;
-
             network.setOptions({ physics: { enabled: false } });
-
+            const salvas = posicoesPorLayout[mode] || {};
             if (mode === "organico") {
-                const updates = rawNodes.filter(n => n.x !== undefined && n.y !== undefined).map(n => ({
-                    id: n.id,
-                    x: n.x,
-                    y: n.y
-                }));
+                const updates = rawNodes.map(n => {
+                    const s = salvas[n.id];
+                    return s ? { id: n.id, x: s.x, y: s.y } : (n.x !== undefined ? { id: n.id, x: n.x, y: n.y } : null);
+                }).filter(Boolean);
                 nodesDataSet.update(updates);
                 setTimeout(() => { fitView(); updateAdaptiveLOD(); if (currentHighlightId) applyHighlight(currentHighlightId); }, 40);
-
-                sendValueToStreamlit({
-                    tipo: "save_layout_positions",
-                    layout: "organico",
-                    ts: Date.now()
+            } else {
+                const overlay = document.getElementById('loading-overlay');
+                if (overlay) overlay.style.display = 'flex';
+                const r = await pedirWorker({
+                    tipo: 'layout', algoritmo: mode, hub: masterHubId,
+                    nos: rawNodes.map(n => ({ id: n.id })),
+                    arestas: rawEdges.map(e => [e.from, e.to]),
+                    rotulos: Object.fromEntries(rawNodes.map(n => [n.id, n.label || ''])),
                 });
-            } else if (mode === "arvore") {
-                if (!forcarRegenerar) {
-                    const updates = rawNodes.filter(n => n.x !== undefined && n.y !== undefined).map(n => ({
-                        id: n.id,
-                        x: n.x,
-                        y: n.y
-                    }));
-                    nodesDataSet.update(updates);
-                    setTimeout(() => { fitView(); updateAdaptiveLOD(); if (currentHighlightId) applyHighlight(currentHighlightId); }, 40);
-                    return;
-                }
-
-                const levels = new Map();
-                const queue = [{ id: masterHubId || rawNodes[0]?.id, lvl: 0 }];
-                levels.set(queue[0].id, 0);
-
-                while (queue.length > 0) {
-                    const curr = queue.shift();
-                    (adjacencySimples.get(curr.id) || []).forEach(nbr => {
-                        if (!levels.has(nbr)) {
-                            levels.set(nbr, curr.lvl + 1);
-                            queue.push({ id: nbr, lvl: curr.lvl + 1 });
-                        }
-                    });
-                }
-
-                const levelGroups = new Map();
-                rawNodes.forEach(n => {
-                    const l = levels.get(n.id) ?? 1;
-                    if (!levelGroups.has(l)) levelGroups.set(l, []);
-                    levelGroups.get(l).push(n.id);
-                });
-
+                if (overlay) overlay.style.display = 'none';
+                if (currentLayoutMode !== mode) return;                 // o analista já trocou de layout
                 const updates = [];
-                const positionsMap = {};
-                let currentY = -180;
-                const maxLevel = Math.max(...Array.from(levelGroups.keys()), 0);
-
-                for (let lvl = 0; lvl <= maxLevel; lvl++) {
-                    const nodeIds = levelGroups.get(lvl) || [];
-                    if (nodeIds.length === 0) continue;
-
-                    if (lvl === 0) {
-                        nodeIds.forEach(id => {
-                            updates.push({ id, x: 0, y: currentY });
-                            positionsMap[id] = { x: 0, y: currentY };
-                        });
-                        currentY += 160;
-                    } else {
-                        const count = nodeIds.length;
-                        const cols = count <= 12 ? count : Math.min(22, Math.max(8, Math.ceil(Math.sqrt(count * 1.4))));
-                        const rows = Math.ceil(count / cols);
-                        const colSpacing = 160;
-                        const rowSpacing = 80;
-
-                        for (let r = 0; r < rows; r++) {
-                            const rowNodes = nodeIds.slice(r * cols, (r + 1) * cols);
-                            const rowWidth = (rowNodes.length - 1) * colSpacing;
-                            const startX = -rowWidth / 2;
-
-                            rowNodes.forEach((id, c) => {
-                                const px = Math.round(startX + c * colSpacing);
-                                const py = Math.round(currentY + r * rowSpacing);
-                                updates.push({ id, x: px, y: py });
-                                positionsMap[id] = { x: px, y: py };
-                            });
-                        }
-                        currentY += (rows * rowSpacing) + 140;
-                    }
-                }
-
+                rawNodes.forEach(n => {
+                    const s = salvas[n.id];
+                    // padrão: preserva o arranjo manual; "refazer tudo" só respeita os fixados
+                    const p = (s && (!forcarRegenerar || s.fixado)) ? s : r.posicoes[n.id];
+                    if (p) updates.push({ id: n.id, x: p.x, y: p.y });
+                });
                 nodesDataSet.update(updates);
                 setTimeout(() => { fitView(); updateAdaptiveLOD(); if (currentHighlightId) applyHighlight(currentHighlightId); }, 40);
-
-                sendValueToStreamlit({
-                    tipo: "save_layout_positions",
-                    layout: "arvore",
-                    positions: positionsMap,
-                    ts: Date.now()
-                });
             }
+            sendValueToStreamlit({ tipo: "save_layout_positions", layout: mode, ts: Date.now() });   // só o layout ativo
+        }
+
+        function toggleMenuRelayout() {
+            const m = document.getElementById('relayout-menu');
+            m.style.display = m.style.display === 'block' ? 'none' : 'block';
+        }
+        function recalcularLayout(tudo) {
+            document.getElementById('relayout-menu').style.display = 'none';
+            if (!tudo) {
+                if (currentLayoutMode === 'organico') {
+                    const sem = rawNodes.filter(n => n.x === undefined && !(posicoesPorLayout.organico || {})[n.id]);
+                    posicionarNosOrbitalmente(sem); nodesDataSet.update(sem.map(n => ({ id: n.id, x: n.x, y: n.y })));
+                } else changeLayout(currentLayoutMode, false);
+                return;
+            }
+            document.getElementById('modal-confirm-hierarchy').style.display = 'flex';    // confirmação
+        }
+        function solicitarHierarchyLayout() { changeLayout('arvore', false); }
+        function fecharModalHierarchy() { document.getElementById('modal-confirm-hierarchy').style.display = 'none'; }
+        function confirmarHierarchyLayout() {
+            fecharModalHierarchy();
+            const mode = currentLayoutMode || 'organico';
+            const fixados = Object.fromEntries(fixadosDe(mode));
+            posicoesPorLayout[mode] = fixados;
+            if (mode === 'organico') { resetarOuRecalcularLayout(); return; }        // o orgânico é recalculado no Python
+            sendValueToStreamlit({ tipo: "clear_layout_positions", layout: mode, ts: Date.now() });
+            changeLayout(mode, true);
+        }
+
+        // ---------------------------------------------------------------- salvamento em lote + indicador
+        const ESCRITAS = new Set(['quick_add_commit', 'edge_create', 'edge_update', 'pin_nodes']);
+        let posPendentes = {}, timerPos = null, revPos = 0, ultimoLotePos = null, timerSalvo = null;
+        function definirSalvamento(estado) {
+            const el = document.getElementById('indicador-salvo'); if (!el) return;
+            el.dataset.estado = estado;
+            clearTimeout(timerSalvo);
+            if (estado === 'salvo') timerSalvo = setTimeout(() => { el.dataset.estado = 'ocioso'; }, 2500);
+        }
+        function agendarSalvarPosicoes(posicoes) {
+            Object.assign(posPendentes, posicoes);
+            definirSalvamento('pendente');
+            clearTimeout(timerPos);
+            timerPos = setTimeout(enviarPosicoes, 1200);            // 1,2 s depois do último arraste
+        }
+        function enviarPosicoes() {
+            if (!Object.keys(posPendentes).length) return;
+            ultimoLotePos = { layout: currentLayoutMode || 'organico', posicoes: posPendentes, rev: ++revPos };
+            posPendentes = {};
+            definirSalvamento('salvando');
+            sendValueToStreamlit({ tipo: "save_positions", ...ultimoLotePos, ts: Date.now() });
+        }
+        function tentarSalvarDeNovo() {
+            const el = document.getElementById('indicador-salvo');
+            if (el.dataset.estado !== 'erro' || !ultimoLotePos) return;
+            Object.assign(posPendentes, ultimoLotePos.posicoes); enviarPosicoes();
+        }
+        function receberPosicoesSalvas(msg) {
+            if (!ultimoLotePos || msg.rev !== ultimoLotePos.rev) return;
+            definirSalvamento(msg.erro ? 'erro' : 'salvo');
+        }
+
+        function alternarFixado(id) {
+            const n = nodeIndexMap.get(id); if (!n || !network) return;
+            const p = network.getPositions([id])[id]; if (!p) return;
+            const fix = !n.fixado; n.fixado = fix;
+            const mode = currentLayoutMode || 'organico';
+            posicoesPorLayout[mode] = posicoesPorLayout[mode] || {};
+            posicoesPorLayout[mode][id] = { x: Math.round(p.x), y: Math.round(p.y), fixado: fix };
+            sendValueToStreamlit({ tipo: "pin_nodes", layout: mode, fixado: fix, posicoes: { [id]: { x: Math.round(p.x), y: Math.round(p.y) } }, ts: Date.now() });
+            network.redraw();
+        }
+        function desenharFixados(ctx) {
+            const ids = rawNodes.filter(n => n.fixado).map(n => n.id);
+            if (!ids.length) return;
+            const pos = network.getPositions(ids), s = 1 / network.getScale();
+            ctx.save(); ctx.fillStyle = '#FF7300';
+            ids.forEach(id => { const p = pos[id]; if (!p) return; ctx.beginPath(); ctx.arc(p.x + 14, p.y - 14, 3.2 * Math.max(1, s * 0.6), 0, 2 * Math.PI); ctx.fill(); });
+            ctx.restore();
         }
 
         function posicionarNosOrbitalmente(novosNos) {
@@ -2513,27 +2732,25 @@
             });
             network.on("dragEnd", function(params) {
                 desenharMinimapa();
-                if (currentLayoutMode === "arvore" && params && params.nodes && params.nodes.length > 0) {
+                // Qualquer layout: o que o analista arrumou vai em lote 1,2 s depois do último arraste.
+                if (params && params.nodes && params.nodes.length > 0) {
+                    const mode = currentLayoutMode || 'organico';
                     const positionsAtuais = network.getPositions(params.nodes);
                     const positionsMap = {};
+                    posicoesPorLayout[mode] = posicoesPorLayout[mode] || {};
                     params.nodes.forEach(function(id) {
                         const p = positionsAtuais[id];
-                        if (p) {
-                            positionsMap[id] = { x: Math.round(p.x), y: Math.round(p.y) };
-                            const nObj = nodeIndexMap.get(id);
-                            if (nObj) { nObj.x = Math.round(p.x); nObj.y = Math.round(p.y); }
-                        }
+                        if (!p || String(id).startsWith('tmp_')) return;
+                        positionsMap[id] = { x: Math.round(p.x), y: Math.round(p.y) };
+                        const ant = posicoesPorLayout[mode][id];
+                        posicoesPorLayout[mode][id] = { ...positionsMap[id], fixado: !!(ant && ant.fixado) };
+                        const nObj = nodeIndexMap.get(id);
+                        if (nObj && mode === 'organico') { nObj.x = Math.round(p.x); nObj.y = Math.round(p.y); }
                     });
-                    if (Object.keys(positionsMap).length > 0) {
-                        sendValueToStreamlit({
-                            tipo: "save_layout_positions",
-                            layout: "arvore",
-                            positions: positionsMap,
-                            ts: Date.now()
-                        });
-                    }
+                    if (Object.keys(positionsMap).length > 0) agendarSalvarPosicoes(positionsMap);
                 }
             });
+            network.on("afterDrawing", desenharFixados);
             network.on("oncontext", handleContextMenu);
             // Duplo clique no FUNDO abre o quick-add (sobre nó/aresta fica livre para outros usos).
             network.on("doubleClick", function(params) {
@@ -2669,6 +2886,7 @@
             nodesDataSet.clear(); edgesDataSet.clear();
             nodesDataSet.add(rawNodes); edgesDataSet.add(rawEdges);
             if (Array.isArray(novosDados.tipos)) tiposPayload = novosDados.tipos;
+            if (novosDados.posicoes_por_layout) posicoesPorLayout = novosDados.posicoes_por_layout;
             if (novosDados.sugestoes_vinculo) sugestoesVinculo = novosDados.sugestoes_vinculo;
             if (Array.isArray(novosDados.pivos)) catalogoPivos = novosDados.pivos;
             montarFiltrosTipo();
@@ -2713,6 +2931,10 @@
                 aplicarSelecaoExterna(event.data.ids || []);
             } else if (event.data.type === "lcfo:graph_patch") {
                 aplicarPatchGrafo(event.data.patch);
+                const el = document.getElementById('indicador-salvo');
+                if (el && el.dataset.estado === 'salvando') definirSalvamento(event.data.patch && event.data.patch.erro ? 'erro' : 'salvo');
+            } else if (event.data.type === "lcfo:positions_saved") {
+                receberPosicoesSalvas(event.data);
             } else if (event.data.type === "lcfo:quick_add_result") {
                 receberResultadoQA(event.data);
             } else if (event.data.type === "lcfo:filtro_execucao") {

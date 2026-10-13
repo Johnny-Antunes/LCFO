@@ -88,11 +88,7 @@ async def test_quick_add_detecta_cria_e_nao_duplica(user: User, mensagens) -> No
 
 
 def _limpar_posicoes(sk: str) -> None:
-    import sqlite3, database
-    con = sqlite3.connect(database.DB_PATH)
-    con.execute("DELETE FROM sketch_posicoes WHERE id_sketch = ? AND node_id NOT IN (SELECT node_id FROM sketch_entidades WHERE id_sketch = ?)",
-                (sk, sk))
-    con.commit(); con.close()
+    """As posições criadas pelo teste já saem em _limpar_rastro (por data); nada mais é apagado."""
 
 
 async def test_endereco_pede_campos_obrigatorios(user: User, mensagens) -> None:

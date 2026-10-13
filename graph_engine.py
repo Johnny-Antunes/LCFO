@@ -108,7 +108,7 @@ def carregar_redes():
 def _carregar_redes_cached(versao_dados):
     conn = get_db_connection()
     try:
-        df = pd.read_sql_query("SELECT cpf, telefone, placa, titular FROM assistencias", conn)
+        df = pd.read_sql_query("SELECT cpf, telefone, placa, titular, data FROM assistencias", conn)
     except Exception:
         df = pd.DataFrame()
     finally:
@@ -124,6 +124,7 @@ def _carregar_redes_cached(versao_dados):
         tel = str(row.telefone).strip() if row.telefone else ""
         placa = str(row.placa).strip() if row.placa else ""
         nome = str(row.titular).strip() if row.titular else ""
+        data = str(row.data or "")[:10]
 
         entidades = []
         if cpf:
@@ -149,7 +150,9 @@ def _carregar_redes_cached(versao_dados):
                 if G.has_edge(u, v):
                     G[u][v]["weight"] += 1
                 else:
-                    G.add_edge(u, v, weight=1)
+                    G.add_edge(u, v, weight=1, datas=set())
+                if data:
+                    G[u][v]["datas"].add(data)      # o caminho cronológico do Find Path usa as datas do vínculo
 
     G.remove_nodes_from(list(nx.isolates(G)))
     componentes = [c for c in nx.connected_components(G) if len(c) >= 3]
@@ -324,6 +327,8 @@ def processar_subgrafo_caso(G, cluster_nodes, filtro_tipos, hub_id, font_slider=
             "title": f"Vínculo relacional: {peso} ocorrência(s)",
             "label": "",
             "tipo_vinculo": "auto",
+            "ocorrencias": peso,
+            "datas": sorted(data.get("datas") or ())[:60],
             "color": {
                 "color": "rgba(140, 140, 140, 0.40)",
                 "highlight": "#FF7300",
