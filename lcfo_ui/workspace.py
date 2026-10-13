@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from nicegui import ui
 
-from lcfo_ui.telas import base_mestra, casos, centro_comando, mesa, overview, watchlist
+from lcfo_ui.telas import base_mestra, casos, centro_comando, ingestao, mesa, overview, watchlist
 
 if TYPE_CHECKING:
     from lcfo_ui.contexto import Pagina
@@ -31,6 +31,8 @@ def criar_workspace(ctx: "Pagina") -> None:
             base_mestra.render(ctx)
         elif st.tela_ativa == "Watchlist":
             watchlist.render(ctx)
+        elif st.tela_ativa == "Ingestão":
+            ingestao.render(ctx)
         else:
             centro_comando.render(ctx)
 

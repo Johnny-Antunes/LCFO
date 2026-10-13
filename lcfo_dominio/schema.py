@@ -71,10 +71,32 @@ DDL_PIVOS = [
 ]
 
 
+DDL_INGESTAO = [
+    """CREATE TABLE IF NOT EXISTS ingestao_execucoes (
+        id TEXT PRIMARY KEY, tipo_base TEXT, iniciado_em TEXT, concluido_em TEXT, usuario TEXT,
+        arquivos_json TEXT, n_lidas INTEGER, n_inseridas INTEGER, n_duplicadas INTEGER, n_rejeitadas INTEGER,
+        estado TEXT, backup_path TEXT)""",
+    """CREATE TABLE IF NOT EXISTS ingestao_rejeitos (
+        id_execucao TEXT, arquivo TEXT, linha INTEGER, campo TEXT, valor TEXT,
+        motivo TEXT, corrigido_valor TEXT, estado TEXT)""",          # pendente | corrigido | descartado
+    "CREATE INDEX IF NOT EXISTS idx_ingrej ON ingestao_rejeitos(id_execucao)",
+    """CREATE TABLE IF NOT EXISTS ingestao_especificacoes (
+        id TEXT PRIMARY KEY, nome TEXT, assinatura_colunas TEXT,
+        mapeamento_json TEXT, formato_data TEXT, criado_em TEXT)""",
+]
+
+
 def garantir_schema(cursor: sqlite3.Cursor) -> None:
     """Chamado por database.garantir_schema_db (mesma conexão, mesmo commit)."""
-    for ddl in DDL_SKETCH + DDL_PIVOS:
+    for ddl in DDL_SKETCH + DDL_PIVOS + DDL_INGESTAO:
         cursor.execute(ddl)
+    # lote de cada linha (reverter uma ingestão) e colunas não mapeadas (item 10). ADD COLUMN não reescreve a tabela.
+    for tabela in ("assistencias", "criacoes_diarias"):
+        cols = {r[1] for r in cursor.execute(f"PRAGMA table_info({tabela})").fetchall()}
+        if cols and "id_ingestao" not in cols:
+            cursor.execute(f"ALTER TABLE {tabela} ADD COLUMN id_ingestao TEXT")
+        if cols and "dados_extra_json" not in cols:
+            cursor.execute(f"ALTER TABLE {tabela} ADD COLUMN dados_extra_json TEXT")
     colunas = {r[1] for r in cursor.execute("PRAGMA table_info(caso_sketches)").fetchall()}
     if colunas and "versao" not in colunas:
         cursor.execute("ALTER TABLE caso_sketches ADD COLUMN versao INTEGER DEFAULT 0")

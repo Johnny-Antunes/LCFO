@@ -56,6 +56,10 @@ def criar_dialogos_globais(ctx: "Pagina") -> None:
     # -------------------------------------------------------------------
     with ui.dialog() as dlg_ingestao, ui.card().classes('w-[560px] bg-[#18181A] border border-[#2B2B2F] p-5 rounded-xl shadow-2xl'):
         ui.label('Gestão e Ingestão de Dados').classes('text-sm font-bold text-[#FF7300] uppercase tracking-wider mb-3')
+        ui.button('Abrir a ingestão com prévia (recomendado)', icon='upload_file', on_click=lambda: (
+            dlg_ingestao.close(), setattr(ctx.st, 'tela_ativa', 'Ingestão'), ctx.voltar_ao_dashboard()
+        )).props('flat no-caps').classes('w-full text-xs text-[#FF7300] border border-[#FF7300]/40 rounded-lg mb-2')
+        ui.label('Os botões abaixo gravam direto, sem prévia (como antes).').classes('text-[10px] text-[#71717A] mb-1')
         with ui.expansion('Base Blacklist (.xlsx / .csv)', icon='folder').classes('w-full bg-[#141416] border border-[#2B2B2F] rounded-lg mb-2'):
             pasta_padrao_bl = str(CAMINHO_REDE_OFICIAL) if Path(CAMINHO_REDE_OFICIAL).exists() else str(PASTA_LOCAL_BLACKLIST)
             caminho_bl = ui.input(value=pasta_padrao_bl, label='Caminho:').props('dense outlined').classes('w-full text-xs my-2')

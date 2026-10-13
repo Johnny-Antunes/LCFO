@@ -1416,51 +1416,10 @@ def carregar_arquivos_para_sqlite(caminho_pasta_str, forcar_releitura=False, pro
             if df.empty:
                 continue
 
-            c_id = mapear_coluna(df, ["nro_assistencia", "numero_da_assistencia", "numero_assistencia", "assistencia"])
-            c_tel = mapear_coluna(df, ["telefone_titular", "telefone_do_titular", "telefone", "celular", "contato"])
-            c_cpf = mapear_coluna(df, ["cpf_cnpj_usuario", "cpf_cnpj", "cpf", "cnpj", "documento"], excluir_se_conter=["prestador", "cliente"])
-            c_placa = mapear_coluna(df, ["placa", "veiculo"])
-            c_nome = mapear_coluna(df, ["titular", "nome_titular", "segurado"], excluir_se_conter=["cliente", "prestador", "garantia"])
-            c_serv = mapear_coluna(df, ["servico", "descricao_do_servico", "tipo_servico"])
-            c_data = mapear_coluna(df, ["data_do_expediente", "data_inclusao_da_assistencia", "data_do_servico", "data_abertura", "data"])
-            c_cid = mapear_coluna(df, ["cidade_ocorrencia", "cidade_de_ocorrencia", "cidade_origem", "cidade_de_origem", "cidade"])
-            c_uf = mapear_coluna(df, ["estado_ocorrencia", "estado_de_ocorrencia", "estado_origem", "estado_de_origem", "uf", "estado"])
-            c_bairro = mapear_coluna(df, ["bairro_ocorrencia", "bairro_de_ocorrencia", "bairro_origem", "bairro_de_origem", "bairro"])
-            c_empresa = mapear_coluna(
-                df,
-                ["nome_do_cliente", "nome_cliente", "cliente", "empresa_cliente", "seguradora", "seguradora_contratante", "companhia_cliente", "cia_cliente"],
-                excluir_se_conter=["titular", "prestador", "garantia"]
-            )
-
-            n_rows = len(df)
-            s_arquivo = pd.Series([arq.name] * n_rows)
-            s_id = df[c_id].astype(str).str.strip() if c_id else pd.Series([""] * n_rows)
-            s_cpf = df[c_cpf].map(limpar_cpf_cnpj) if c_cpf else pd.Series([""] * n_rows)
-            s_tel = df[c_tel].map(limpar_tel) if c_tel else pd.Series([""] * n_rows)
-            s_placa = df[c_placa].map(limpar_placa) if c_placa else pd.Series([""] * n_rows)
-            s_nome = df[c_nome].map(normalizar_texto) if c_nome else pd.Series([""] * n_rows)
-            s_cid = df[c_cid].map(normalizar_texto) if c_cid else pd.Series(["SAO PAULO"] * n_rows)
-            s_uf = df[c_uf].map(normalizar_texto) if c_uf else pd.Series(["SP"] * n_rows)
-            s_bairro = df[c_bairro].map(normalizar_texto) if c_bairro else pd.Series([""] * n_rows)
-            s_serv = df[c_serv].map(normalizar_texto) if c_serv else pd.Series(["ASSISTENCIA"] * n_rows)
-            s_data = df[c_data].map(lambda v: tratar_data_flexivel(v, arq.name)) if c_data else pd.Series([extrair_data_arquivo(arq.name)] * n_rows)
-            s_empresa = df[c_empresa].map(normalizar_texto) if c_empresa else pd.Series([""] * n_rows)
-
-            coords = [obter_coordenadas(c, u) for c, u in zip(s_cid, s_uf)]
-            s_lat = pd.Series([c[0] for c in coords])
-            s_lon = pd.Series([c[1] for c in coords])
-
-            df_saneado = pd.DataFrame({
-                "arquivo": s_arquivo, "id_assistencia": s_id, "data": s_data, "titular": s_nome,
-                "cpf": s_cpf, "telefone": s_tel, "placa": s_placa, "servico": s_serv,
-                "bairro": s_bairro, "cidade": s_cid, "uf": s_uf, "latitude": s_lat, "longitude": s_lon,
-                "empresa_cliente": s_empresa
-            })
-
-            mask_valido = (df_saneado["id_assistencia"] != "") & (
-                (df_saneado["cpf"] != "") | (df_saneado["telefone"] != "") | (df_saneado["placa"] != "")
-            )
-            df_final = df_saneado[mask_valido]
+            # Sanitização única (lcfo_dominio/ingestao.py), a mesma da tela de ingestão com prévia.
+            from lcfo_dominio.ingestao import COLUNAS_TABELA, sanear, sugerir_mapeamento
+            df_san = sanear(df, arq.name, sugerir_mapeamento([str(c) for c in df.columns]))
+            df_final = df_san[df_san["ctl_valido"]][COLUNAS_TABELA]
 
             inseridos_neste_arq = 0
             if not df_final.empty:
@@ -1534,51 +1493,10 @@ def carregar_criacoes_diarias_para_sqlite(caminho_pasta_str, forcar_releitura=Fa
             if df.empty:
                 continue
 
-            c_id = mapear_coluna(df, ["nro_assistencia", "numero_da_assistencia", "numero_assistencia", "assistencia"])
-            c_tel = mapear_coluna(df, ["telefone_titular", "telefone_do_titular", "telefone", "celular", "contato"])
-            c_cpf = mapear_coluna(df, ["cpf_cnpj_usuario", "cpf_cnpj", "cpf", "cnpj", "documento"], excluir_se_conter=["prestador", "cliente"])
-            c_placa = mapear_coluna(df, ["placa", "veiculo"])
-            c_nome = mapear_coluna(df, ["titular", "nome_titular", "segurado"], excluir_se_conter=["cliente", "prestador", "garantia"])
-            c_serv = mapear_coluna(df, ["servico", "descricao_do_servico", "tipo_servico"])
-            c_data = mapear_coluna(df, ["data_do_expediente", "data_inclusao_da_assistencia", "data_do_servico", "data_abertura", "data"])
-            c_cid = mapear_coluna(df, ["cidade_ocorrencia", "cidade_de_ocorrencia", "cidade_origem", "cidade_de_origem", "cidade"])
-            c_uf = mapear_coluna(df, ["estado_ocorrencia", "estado_de_ocorrencia", "estado_origem", "estado_de_origem", "uf", "estado"])
-            c_bairro = mapear_coluna(df, ["bairro_ocorrencia", "bairro_de_ocorrencia", "bairro_origem", "bairro_de_origem", "bairro"])
-            c_empresa = mapear_coluna(
-                df,
-                ["nome_do_cliente", "nome_cliente", "cliente", "empresa_cliente", "seguradora", "seguradora_contratante", "companhia_cliente", "cia_cliente"],
-                excluir_se_conter=["titular", "prestador", "garantia"]
-            )
-
-            n_rows = len(df)
-            s_arquivo = pd.Series([arq.name] * n_rows)
-            s_id = df[c_id].astype(str).str.strip() if c_id else pd.Series([""] * n_rows)
-            s_cpf = df[c_cpf].map(limpar_cpf_cnpj) if c_cpf else pd.Series([""] * n_rows)
-            s_tel = df[c_tel].map(limpar_tel) if c_tel else pd.Series([""] * n_rows)
-            s_placa = df[c_placa].map(limpar_placa) if c_placa else pd.Series([""] * n_rows)
-            s_nome = df[c_nome].map(normalizar_texto) if c_nome else pd.Series([""] * n_rows)
-            s_cid = df[c_cid].map(normalizar_texto) if c_cid else pd.Series(["SAO PAULO"] * n_rows)
-            s_uf = df[c_uf].map(normalizar_texto) if c_uf else pd.Series(["SP"] * n_rows)
-            s_bairro = df[c_bairro].map(normalizar_texto) if c_bairro else pd.Series([""] * n_rows)
-            s_serv = df[c_serv].map(normalizar_texto) if c_serv else pd.Series(["ASSISTENCIA"] * n_rows)
-            s_data = df[c_data].map(lambda v: tratar_data_flexivel(v, arq.name)) if c_data else pd.Series([extrair_data_arquivo(arq.name)] * n_rows)
-            s_empresa = df[c_empresa].map(normalizar_texto) if c_empresa else pd.Series([""] * n_rows)
-
-            coords = [obter_coordenadas(c, u) for c, u in zip(s_cid, s_uf)]
-            s_lat = pd.Series([c[0] for c in coords])
-            s_lon = pd.Series([c[1] for c in coords])
-
-            df_saneado = pd.DataFrame({
-                "arquivo": s_arquivo, "id_assistencia": s_id, "data": s_data, "titular": s_nome,
-                "cpf": s_cpf, "telefone": s_tel, "placa": s_placa, "servico": s_serv,
-                "bairro": s_bairro, "cidade": s_cid, "uf": s_uf, "latitude": s_lat, "longitude": s_lon,
-                "empresa_cliente": s_empresa
-            })
-
-            mask_valido = (df_saneado["id_assistencia"] != "") & (
-                (df_saneado["cpf"] != "") | (df_saneado["telefone"] != "") | (df_saneado["placa"] != "")
-            )
-            df_final = df_saneado[mask_valido]
+            # Sanitização única (lcfo_dominio/ingestao.py), a mesma da tela de ingestão com prévia.
+            from lcfo_dominio.ingestao import COLUNAS_TABELA, sanear, sugerir_mapeamento
+            df_san = sanear(df, arq.name, sugerir_mapeamento([str(c) for c in df.columns]))
+            df_final = df_san[df_san["ctl_valido"]][COLUNAS_TABELA]
 
             inseridos_neste_arq = 0
             if not df_final.empty:
