@@ -6,20 +6,18 @@ from __future__ import annotations
 
 
 
+from lcfo_dominio import tipos
+
+# Cores e prefixos por tipo: registro único (lcfo_dominio/tipos.py); aliases para o código antigo.
+CORES_POR_TIPO = {k: t.cores for k, t in tipos.REGISTRO.items()}
+PREFIXO_POR_TIPO = {k: t.prefixo for k, t in tipos.REGISTRO.items()}
+
 try:
-    from enrich_engine import enriquecer_entidade_local, CORES_POR_TIPO, PREFIXO_POR_TIPO
+    from enrich_engine import enriquecer_entidade_local
     TEM_ENRICH_ENGINE = True
 except ImportError:
     TEM_ENRICH_ENGINE = False
     enriquecer_entidade_local = None
-    CORES_POR_TIPO = {
-        "cpf": {"bg": "#3C6FA8", "border": "#5A94D6"},
-        "telefone": {"bg": "#B94A3C", "border": "#E0684F"},
-        "placa": {"bg": "#6D4FA8", "border": "#9273D6"},
-        "prestador": {"bg": "#4A7A5A", "border": "#6BA57D"},
-        "empresa": {"bg": "#4A4A4A", "border": "#767676"}
-    }
-    PREFIXO_POR_TIPO = {"cpf": "CPF", "telefone": "TEL", "placa": "PLACA", "prestador": "PREST", "empresa": "EMP"}
 
 try:
     from exif_engine import extrair_metadados_foto, validar_coerencia_geografica_foto
@@ -68,5 +66,5 @@ ALTURA_PROMOVER = 52          # barra "Promover a Novo Caso..." (só na mesa de 
 ALTURA_CHIP_SPLIT = 40        # chip de seleção de painel de cada metade da tela dividida
 PAINEIS_TELA_CHEIA = {"Grafo de Vínculos", "Radar Territorial (Mapa)"}   # passam por trás do HUD
 
-LABELS_FILTRO_TIPO = {"TODOS": "Todos", "CPF": "CPF", "TELEFONE": "Telefone", "PLACA": "Placa"}
+LABELS_FILTRO_TIPO = {"TODOS": "Todos", **{k: t.rotulo for k, t in tipos.REGISTRO.items()}}
 CLASSE_MENU_PADRAO = 'bg-[#18181A]/95 backdrop-blur-lg border border-[#2B2B2F] p-2 rounded-xl shadow-2xl'

@@ -155,6 +155,8 @@
         }
         .filter-row:hover { background: rgba(255,255,255,0.06); }
         .filter-row input[type="checkbox"] { accent-color: var(--primary); width: 14px; height: 14px; flex-shrink: 0; }
+        .filter-row .flt-cor { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+        .filter-row .flt-qtd { margin-left: auto; color: var(--text-muted); font-size: 10px; font-variant-numeric: tabular-nums; }
 
         .minimap-container {
             position: absolute; bottom: 14px; right: 14px; z-index: 20;
@@ -457,10 +459,8 @@
 
     <div id="filter-popover" class="search-panel" style="display:none; top:calc(var(--seguro-topo) + 58px); right:14px; left:auto; width:220px;">
         <div class="filter-popover-title">Filtros de Entidade</div>
-        <label class="filter-row"><input type="checkbox" id="flt-cpf" checked onchange="aplicarFiltroTipo()"> Titular (CPF)</label>
-        <label class="filter-row"><input type="checkbox" id="flt-telefone" checked onchange="aplicarFiltroTipo()"> Telefone</label>
-        <label class="filter-row"><input type="checkbox" id="flt-placa" checked onchange="aplicarFiltroTipo()"> Placa</label>
-        <label class="filter-row"><input type="checkbox" id="flt-prestador" checked onchange="aplicarFiltroTipo()"> Prestador</label>
+        <!-- Montado a partir de payload.tipos (registro de tipos no Python): tipo novo aparece sozinho. -->
+        <div id="filtros-tipo"></div>
     </div>
 
     <div class="left-rail">
@@ -1034,11 +1034,37 @@
         function zoomOut() { if (network) network.moveTo({ scale: network.getScale() * 0.8, animation: { duration: 250 } }); }
         function fitView() { if (network) network.fit({ animation: { duration: 350 }, padding: 60 }); }
 
+        // Tipos de entidade (chave, rótulo, cor) vindos do registro do Python em payload.tipos.
+        let tiposPayload = [];
+        const tiposOcultos = new Set();
+
+        /** Uma linha por tipo PRESENTE no grafo, com a cor e a contagem (serve também de legenda). */
+        function montarFiltrosTipo() {
+            const caixa = document.getElementById('filtros-tipo');
+            if (!caixa) return;
+            const contagem = {};
+            rawNodes.forEach(n => { contagem[n.tipo] = (contagem[n.tipo] || 0) + 1; });
+            const conhecidos = new Set(tiposPayload.map(t => t.chave));
+            const lista = tiposPayload.concat(Object.keys(contagem).filter(k => !conhecidos.has(k))
+                .map(k => ({ chave: k, rotulo: k, cor: { bg: '#4A4A4A' } })));
+            caixa.innerHTML = '';
+            lista.filter(t => contagem[t.chave]).forEach(t => {
+                const linha = document.createElement('label'); linha.className = 'filter-row';
+                const cb = document.createElement('input'); cb.type = 'checkbox'; cb.dataset.tipo = t.chave;
+                cb.checked = !tiposOcultos.has(t.chave); cb.onchange = aplicarFiltroTipo;
+                const cor = document.createElement('span'); cor.className = 'flt-cor'; cor.style.background = (t.cor && t.cor.bg) || '#4A4A4A';
+                const rot = document.createElement('span'); rot.textContent = t.rotulo;
+                const qtd = document.createElement('span'); qtd.className = 'flt-qtd'; qtd.textContent = contagem[t.chave];
+                linha.append(cb, cor, rot, qtd); caixa.appendChild(linha);
+            });
+        }
+
         function aplicarFiltroTipo() {
-            const permitidos = new Set();
-            ['cpf', 'telefone', 'placa', 'prestador'].forEach(t => { if (document.getElementById('flt-' + t)?.checked) permitidos.add(t); });
+            document.querySelectorAll('#filtros-tipo input[data-tipo]').forEach(cb => {
+                if (cb.checked) tiposOcultos.delete(cb.dataset.tipo); else tiposOcultos.add(cb.dataset.tipo);
+            });
             const updates = [];
-            nodesDataSet.forEach(node => updates.push({ id: node.id, hidden: !permitidos.has(node.tipo) }));
+            nodesDataSet.forEach(node => updates.push({ id: node.id, hidden: tiposOcultos.has(node.tipo) }));
             nodesDataSet.update(updates);
         }
 
@@ -2116,6 +2142,9 @@
 
             nodesDataSet.clear(); edgesDataSet.clear();
             nodesDataSet.add(rawNodes); edgesDataSet.add(rawEdges);
+            if (Array.isArray(novosDados.tipos)) tiposPayload = novosDados.tipos;
+            montarFiltrosTipo();
+            if (tiposOcultos.size) aplicarFiltroTipo();     // o filtro sobrevive a um Enrich/atualização
 
             if (!network) criarNetwork();
 

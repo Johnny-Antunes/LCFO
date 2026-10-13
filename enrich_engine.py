@@ -10,62 +10,37 @@ import pandas as pd
 import urllib.parse
 
 from database import get_db_connection
-from utils import formatar_cpf_cnpj, formatar_tel, limpar_cpf_cnpj, limpar_tel, limpar_placa
-from graph_engine import _criar_svg_nodo_flowsint
+from lcfo_dominio import tipos
 
-# Normaliza o que o analista digita ("123.456.789-01", "(11) 98765-4321", "abc-1d23") para o
-# formato gravado no banco (só dígitos / placa sem traço). Antes a busca exata não achava nada.
-LIMPEZA_POR_TIPO = {"cpf": limpar_cpf_cnpj, "telefone": limpar_tel, "placa": limpar_placa}
-
-PREFIXO_POR_TIPO = {
-    "cpf": "CPF",
-    "telefone": "TEL",
-    "placa": "PLACA",
-}
-
-COLUNA_POR_TIPO = {
-    "cpf": "cpf",
-    "telefone": "telefone",
-    "placa": "placa",
-}
-
-# Mesma paleta do grafo (graph_engine): nós vindos do Enrich/Add não destoam dos demais.
-CORES_POR_TIPO = {
-    "cpf": {"bg": "#3C6FA8", "border": "#5A94D6"},
-    "telefone": {"bg": "#B94A3C", "border": "#E0684F"},
-    "placa": {"bg": "#6D4FA8", "border": "#9273D6"},
-    "prestador": {"bg": "#4A7A5A", "border": "#6BA57D"},
-    "empresa": {"bg": "#4A4A4A", "border": "#767676"},
-}
+# Tudo por tipo vem do registro único (lcfo_dominio/tipos.py). Os nomes antigos ficam como
+# aliases para quem ainda importa daqui (lcfo_ui/config.py, scripts).
+# Normalização = a mesma da ingestão: "123.456.789-01" -> "12345678901", "abc-1d23" -> "ABC1D23".
+LIMPEZA_POR_TIPO = {k: t.normalizar for k, t in tipos.REGISTRO.items() if t.vizinho_no_enrich}
+PREFIXO_POR_TIPO = {k: t.prefixo for k, t in tipos.REGISTRO.items()}
+COLUNA_POR_TIPO = {t.chave: t.coluna_banco for t in tipos.tipos_enriqueciveis()}
+CORES_POR_TIPO = {k: t.cores for k, t in tipos.REGISTRO.items()}
 FONTE_NO = {"color": "#EDEDED", "size": 11, "face": "Segoe UI, -apple-system, sans-serif",
             "background": "rgba(20, 20, 22, 0.94)", "strokeWidth": 0}
 
 
 def _normalizar_tipo(tipo_bruto: str) -> str:
-    return str(tipo_bruto).strip().lower().replace("[", "").replace("]", "")
+    t = tipos.obter(tipo_bruto)
+    return t.chave if t else str(tipo_bruto).strip().lower().replace("[", "").replace("]", "")
 
 
 def _montar_no_entidade(tipo: str, valor: str, grau: int, node_pai_id: str, nome: str = "") -> Dict[str, Any]:
-    cor = CORES_POR_TIPO[tipo]
-    prefixo = PREFIXO_POR_TIPO[tipo]
-
-    if tipo == "cpf":
-        valor_fmt = formatar_cpf_cnpj(valor)
-    elif tipo == "telefone":
-        valor_fmt = formatar_tel(valor)
-    else:
-        valor_fmt = f"{valor[:3]}-{valor[3:]}" if len(valor) == 7 else valor
-
-    svg_icon = _criar_svg_nodo_flowsint(tipo, cor["bg"], cor["border"], is_hub=False)
+    t = tipos.obter(tipo)
+    cor = t.cores
+    valor_fmt = t.formatar(valor)
 
     return {
-        "id": f"{prefixo}_{valor}",
+        "id": t.node_id(valor),
         # CPF: o rótulo é o nome do titular (como no grafo); sem nome, o CPF formatado.
-        "label": (nome if tipo == "cpf" and nome else valor_fmt),
+        "label": t.rotular({"valor": valor, "nome_titular": nome}),
         "title": f"{tipo.upper()}: {valor_fmt}" + (f"\n{nome}" if nome else "") + "\nDescoberto via Enrich",
         "tipo": tipo,
         "shape": "image",
-        "image": svg_icon,
+        "image": t.icone_svg(),
         "size": 20,
         "degree": grau,
         "betweenness": 0.0,

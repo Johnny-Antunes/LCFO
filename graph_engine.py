@@ -39,6 +39,8 @@ import urllib.parse
 import math
 
 from utils import formatar_cpf_cnpj, formatar_tel
+from lcfo_dominio import tipos
+from lcfo_dominio.icones import svg_no
 from database import (
     get_db_connection, DB_PATH, resolver_identidade_componente,
     carregar_layout_caso, salvar_layout_caso, obter_set_nos_ocultos
@@ -66,28 +68,9 @@ ARROW_SCALE_FACTOR = 0.42  # setas discretas — antes era 0.65
 
 
 def _criar_svg_nodo_flowsint(tipo: str, cor_bg: str, cor_borda: str, is_hub: bool = False) -> str:
-    """Gera um ícone vetorial SVG circular com pictograma branco no centro."""
-    stroke_w = "3.5" if is_hub else "1.8"
-    borda_final = "#FF7300" if is_hub else cor_borda
-
-    if tipo == "cpf":
-        path_icon = '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" fill="none" stroke="#FFFFFF" stroke-width="2.2"/><circle cx="12" cy="7" r="4" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>'
-    elif tipo == "telefone":
-        path_icon = '<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" fill="none" stroke="#FFFFFF" stroke-width="2.2"/>'
-    elif tipo == "placa":
-        path_icon = '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.5 2.8C2 10.9 2 11.2 2 11.5V16c0 .6.4 1 1 1h2" fill="none" stroke="#FFFFFF" stroke-width="2"/><circle cx="7" cy="17" r="2" fill="none" stroke="#FFFFFF" stroke-width="2"/><circle cx="17" cy="17" r="2" fill="none" stroke="#FFFFFF" stroke-width="2"/>'
-    elif tipo == "prestador":
-        path_icon = '<path d="M3 21h18M5 21V7l7-4 7 4v14M9 9v.01M15 9v.01M9 13v.01M15 13v.01M9 17v.01M15 17v.01" fill="none" stroke="#FFFFFF" stroke-width="2"/>'
-    else:
-        path_icon = '<rect x="4" y="2" width="16" height="20" rx="2" fill="none" stroke="#FFFFFF" stroke-width="2"/><line x1="9" y1="6" x2="9.01" y2="6" stroke="#FFFFFF" stroke-width="2.5"/><line x1="15" y1="6" x2="15.01" y2="6" stroke="#FFFFFF" stroke-width="2.5"/><line x1="9" y1="10" x2="9.01" y2="10" stroke="#FFFFFF" stroke-width="2.5"/><line x1="15" y1="10" x2="15.01" y2="10" stroke="#FFFFFF" stroke-width="2.5"/><line x1="9" y1="14" x2="9.01" y2="14" stroke="#FFFFFF" stroke-width="2.5"/><line x1="15" y1="14" x2="15.01" y2="14" stroke="#FFFFFF" stroke-width="2.5"/>'
-
-    svg_raw = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">'
-        f'<circle cx="24" cy="24" r="21" fill="{cor_bg}" stroke="{borda_final}" stroke-width="{stroke_w}"/>'
-        f'<g transform="translate(12, 12)">{path_icon}</g>'
-        f'</svg>'
-    )
-    return f"data:image/svg+xml;utf8,{urllib.parse.quote(svg_raw)}"
+    """Ícone SVG circular com pictograma branco. O pictograma vem do registro de tipos."""
+    t = tipos.obter(tipo)
+    return svg_no(t.icone if t else "empresa", cor_bg, cor_borda, is_hub)
 
 
 def obter_versao_assistencias():
@@ -275,13 +258,7 @@ def processar_subgrafo_caso(G, cluster_nodes, filtro_tipos, hub_id, font_slider=
         except Exception:
             posicoes_precalculadas = {}
 
-    cores = {
-        "telefone": {"bg": "#B94A3C", "border": "#E0684F"},
-        "cpf": {"bg": "#3C6FA8", "border": "#5A94D6"},
-        "placa": {"bg": "#6D4FA8", "border": "#9273D6"},
-        "prestador": {"bg": "#4A7A5A", "border": "#6BA57D"},
-        "empresa": {"bg": "#4A4A4A", "border": "#767676"}
-    }
+    cores = {k: t.cores for k, t in tipos.REGISTRO.items()}     # paleta única (lcfo_dominio.tipos)
 
     vis_nodes = []
     for n in subG_filtrado.nodes:

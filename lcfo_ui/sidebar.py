@@ -17,7 +17,7 @@ from lcfo_ui.config import (
 )
 from lcfo_ui.servicos import carregar_sketch, salvar_nos_extras_sketch
 from lcfo_ui.dados import DADOS
-from utils import formatar_cpf_cnpj, formatar_tel
+from lcfo_dominio import tipos
 
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -72,11 +72,10 @@ def criar_sidebar(ctx: "Pagina") -> None:
                     total_nos = len(set(nos_base) | set(balde["nodes"].keys()))
 
                     def _tipo_de_no(node_id: str) -> str:
-                        if node_id in balde["nodes"]: return balde["nodes"][node_id].get("tipo", "cpf")
-                        if node_id.startswith("CPF_"): return "cpf"
-                        if node_id.startswith("TEL_"): return "telefone"
-                        if node_id.startswith("PLACA_"): return "placa"
-                        return "cpf"
+                        if node_id in balde["nodes"] and balde["nodes"][node_id].get("tipo"):
+                            return balde["nodes"][node_id]["tipo"]
+                        t_ = tipos.tipo_do_id(node_id)          # pelo prefixo, no registro de tipos
+                        return t_.chave if t_ else "empresa"
 
                     def _rotulo_de_no(node_id: str) -> str:
                         return _info_no(node_id)["principal"]
@@ -94,8 +93,7 @@ def criar_sidebar(ctx: "Pagina") -> None:
                             nome, valor = a_.get("nome_titular") or "", a_.get("valor") or ""
                         nome = nome if nome and nome != "N/D" else nomes_desc.get(node_id, "")
                         if not valor:
-                            valor = formatar_cpf_cnpj(cru) if tipo == "cpf" else formatar_tel(cru) if tipo == "telefone" else (
-                                f"{cru[:3]}-{cru[3:]}" if len(cru) == 7 else cru)
+                            valor = tipos.formatar_id(node_id)
                         return {"principal": nome or valor, "secundario": valor if nome else "",
                                 "busca": _normalizar_busca(f"{nome} {valor} {cru}")}
 
@@ -222,7 +220,9 @@ def criar_sidebar(ctx: "Pagina") -> None:
                                 f"shrink-0 {'text-[#FF7300]' if st.filtro_tipo_entidade != 'TODOS' else 'text-[#71717A] hover:text-white'}"
                             ).tooltip('Filtrar por tipo'):
                                 with ui.menu().classes(CLASSE_MENU_PADRAO):
-                                    for t_opt in ["TODOS", "CPF", "TELEFONE", "PLACA"]:
+                                    # Só os tipos presentes nesta mesa (tipo novo no registro aparece sozinho).
+                                    presentes = {_tipo_de_no(n) for n in todos_ids}
+                                    for t_opt in ["TODOS"] + [k for k in tipos.REGISTRO if k in presentes]:
                                         ui.menu_item(LABELS_FILTRO_TIPO[t_opt], on_click=lambda t=t_opt: (
                                             setattr(st, 'filtro_tipo_entidade', t),
                                             atualizar_lista_entidades(ipt_busca_ent.value)
@@ -243,7 +243,7 @@ def criar_sidebar(ctx: "Pagina") -> None:
                             casam = []
                             for n in todos_ids:
                                 tipo = _tipo_de_no(n)
-                                if st.filtro_tipo_entidade != "TODOS" and tipo.upper() != st.filtro_tipo_entidade:
+                                if st.filtro_tipo_entidade != "TODOS" and tipo != st.filtro_tipo_entidade:
                                     continue
                                 info = _info_no(n)
                                 # Como a busca do grafo: sem pontuação nem acento, por nome, valor formatado ou dígitos.
@@ -307,16 +307,25 @@ def criar_sidebar(ctx: "Pagina") -> None:
                             if not TEM_ENRICH_ENGINE:
                                 ui.label('Módulo enrich_engine.py não localizado.').classes('text-xs text-[#71717A]')
                             else:
-                                sel_tipo = ui.select(['Titular (CPF)', 'Telefone', 'Placa'], value='Titular (CPF)').props('dense outlined').classes('w-full text-xs')
+                                opcoes_tipo = {t_.chave: t_.rotulo for t_ in tipos.tipos_enriqueciveis()}
+                                sel_tipo = ui.select(opcoes_tipo, value='cpf').props('dense outlined').classes('w-full text-xs')
                                 ipt_val = ui.input(placeholder='Digite o número/placa...').props('dense outlined').classes('w-full text-xs')
+
+                                def _detectar_tipo_add(e):
+                                    # O tipo acompanha o que se digita, quando não há dúvida (CPF × celular
+                                    # de 11 dígitos é ambíguo: aí o seletor fica como o analista deixou).
+                                    cands = [c for c in tipos.detectar(e.value or "") if c.tipo in opcoes_tipo]
+                                    if cands and (len(cands) == 1 or cands[0].confianca > cands[1].confianca + 10):
+                                        sel_tipo.value = cands[0].tipo
+                                ipt_val.on_value_change(_detectar_tipo_add)
 
                                 def executar_add_entidade():
                                     v = (ipt_val.value or "").strip()
                                     if not v: return
-                                    tp = "cpf" if "CPF" in sel_tipo.value else ("telefone" if "Telefone" in sel_tipo.value else "placa")
+                                    tp = sel_tipo.value
                                     res = enriquecer_entidade_local(tp, v)
                                     if not res.get("total_encontrado"):
-                                        ui.notify(f"{sel_tipo.value} '{v}' não encontrado no acervo (Blacklist + Criações).", type="warning")
+                                        ui.notify(f"{opcoes_tipo.get(tp, tp)} '{v}' não encontrado no acervo (Blacklist + Criações).", type="warning")
                                         return
                                     balde_local = st.nos_enriquecidos.setdefault(identificador_caso, {"nodes": {}, "edges": {}})
                                     for n_novo in res.get("novos_nos", []):
