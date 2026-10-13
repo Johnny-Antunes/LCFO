@@ -480,17 +480,18 @@ function desenharBase() {
     ctx.strokeStyle = C.COR.ambar; ctx.lineWidth = 1.2 / k;
     for (const r of emAlertaDe(dm)) if (r.bits & 8) { const m = geo.porId.get(r.id); if (visivel(m)) ctx.stroke(m.path); }
   }
-  // Área engana: um município pequeno em alerta some no mapa nacional. Todo município
-  // em alerta ganha um marcador no centroide, do mesmo tamanho na tela.
+  // Município em alerta: além do preenchimento, o CONTORNO na cor da severidade (como nas
+  // demais métricas, sem marcadores por cima). O traço tem largura de tela, então um município
+  // pequeno continua visível no mapa nacional sem as bolinhas que poluíam a leitura.
   if (dm.porMun && S.metrica === 'alerta' && S.unidade !== 'bolhas' && S.payload.modo === 'radar') {
-    const raio = (S.uf ? 4 : 5) / k;
-    for (const r of emAlertaDe(dm)) {
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = (S.uf ? 1.4 : 1.8) / k;
+    for (const r of emAlertaDe(dm)) {                       // do menos para o mais grave: o grave fica por cima
       const m = geo.porId.get(r.id);
       if (!visivel(m)) continue;
       ctx.globalAlpha = enfase(m);
-      const [ax, ay] = ancora(m); ctx.beginPath(); ctx.arc(ax, ay, raio, 0, Math.PI * 2);
-      ctx.fillStyle = C.SEVERIDADE[C.severidade(r.bits)]; ctx.fill();
-      ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 1.2 / k; ctx.stroke();
+      ctx.strokeStyle = C.SEVERIDADE[C.severidade(r.bits)];
+      ctx.stroke(m.path);
     }
     ctx.globalAlpha = 1;
   }

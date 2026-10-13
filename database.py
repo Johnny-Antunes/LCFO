@@ -1,3 +1,4 @@
+import os
 import sqlite3
 import pandas as pd
 from pathlib import Path
@@ -16,7 +17,8 @@ from utils import (
     corrigir_mojibake, normalizar_uf_segura
 )
 
-DB_PATH = Path(__file__).parent / "banco_fraudes.db"
+# LCFO_DB_PATH: outro arquivo de banco (os testes apontam para uma CÓPIA; a base real nunca é tocada).
+DB_PATH = Path(os.environ["LCFO_DB_PATH"]) if os.environ.get("LCFO_DB_PATH") else Path(__file__).parent / "banco_fraudes.db"
 
 CAMINHO_REDE_OFICIAL = r"T:\Corporativo\OPERAÇÕES\CPO\QUERIES\Verificação Blacklist - Data Criação ME\Duplicidade de Placa"
 PASTA_LOCAL_BLACKLIST = Path(__file__).parent / "casos_duplicidade"

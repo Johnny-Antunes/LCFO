@@ -30,3 +30,12 @@ def test_app_sobe_ate_o_ui_run():
               "exec(compile(src, 'app_nicegui.py', 'exec'))")
     r = subprocess.run([sys.executable, "-c", codigo], cwd=RAIZ, capture_output=True, text=True, timeout=180)
     assert r.returncode == 0 and "SUBIU" in r.stdout, r.stderr[-2000:]
+
+
+def test_suite_nunca_usa_a_base_real():
+    """O conftest copia o banco e aponta LCFO_DB_PATH para a cópia antes de qualquer import."""
+    import database
+    import graph_engine
+    from tests.conftest import BANCO_REAL
+    assert Path(database.DB_PATH).resolve() != BANCO_REAL.resolve()
+    assert Path(graph_engine.DB_PATH).resolve() == Path(database.DB_PATH).resolve()
