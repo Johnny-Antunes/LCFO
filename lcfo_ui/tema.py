@@ -7,7 +7,6 @@ from __future__ import annotations
 from nicegui import ui
 
 CSS_GLOBAL = """
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400,0,0" />
 <style>
     :root, body, .q-dark {
         --background: #121214;
