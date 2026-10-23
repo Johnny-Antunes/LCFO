@@ -6,8 +6,17 @@
     <title>LCFO Grafo Bidirecional</title>
     <script type="text/javascript" src="vis-network.min.js"></script>
     <script type="text/javascript">
+        // Zero-CDN: a biblioteca é servida só daqui (vis-network 9.1.9, ver lib/MANIFESTO.json).
+        // Sem ela, aviso visível em vez de um grafo em branco.
         if (typeof vis === "undefined") {
-            document.write('<script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.9/standalone/umd/vis-network.min.js"><\/script>');
+            document.addEventListener("DOMContentLoaded", function () {
+                var aviso = document.createElement("div");
+                aviso.id = "aviso-vis-ausente";
+                aviso.style.cssText = "position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;" +
+                    "background:#18181A;color:#FF7300;font:600 14px 'Segoe UI',sans-serif;text-align:center;padding:24px;";
+                aviso.textContent = "vis-network.min.js não encontrado em /lcfo_grafo_assets/";
+                document.body.appendChild(aviso);
+            });
         }
     </script>
     <style>

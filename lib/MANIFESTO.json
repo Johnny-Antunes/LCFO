@@ -1,0 +1,84 @@
+{
+  "descricao": "Arquivos de terceiros e assets gerados que o projeto mantém localmente (Zero-CDN). Conferir com: python tools/verificar_assets.py",
+  "algoritmo": "sha256",
+  "arquivos": [
+    {
+      "caminho": "componente_grafo/vis-network.min.js",
+      "nome": "vis-network (standalone UMD)",
+      "versao": "9.1.9",
+      "licenca": "Apache-2.0 OR MIT (cabeçalho: \"vis.js is dual licensed under both the Apache 2.0 License and the MIT License\")",
+      "origem": "npm vis-network@9.1.9, arquivo package/standalone/umd/vis-network.min.js; integrity sha512 do registro conferido; idêntico ao servido por cdnjs (ajax/libs/vis-network/9.1.9/standalone/umd/vis-network.min.js)",
+      "uso": "ATIVO: carregado pelo componente_grafo/index.html (servido em /lcfo_grafo_assets/)",
+      "bytes": 688911,
+      "sha256": "f53f833ddb9bf97efe856bb0637d4fe88f39e39999c7e94a4b8afc8de8a1a2e5",
+      "normalizar_eol": false
+    },
+    {
+      "caminho": "componente_mapa/data/brasil.topo.json",
+      "nome": "Malha municipal do Brasil (TopoJSON, 5.570 municípios)",
+      "versao": "gerada em 2026-10-08",
+      "licenca": "Dados públicos do IBGE (citar \"Fonte: IBGE\"); arquivo gerado pelo projeto",
+      "origem": "tools/gerar_malha.py a partir das APIs do IBGE: malhas v3 (qualidade mínima), localidades v1, SIDRA 4709 (Censo 2022)",
+      "uso": "ATIVO: malha do componente_mapa",
+      "bytes": 1649126,
+      "sha256": "097e2303cd01f5fd6dc4c9b4e1de3d0d86cae138b4aece72dca222ea3dd2a48e",
+      "normalizar_eol": false
+    },
+    {
+      "caminho": "lib/vis-9.1.2/vis-network.min.js",
+      "nome": "vis-network",
+      "versao": "9.1.2",
+      "licenca": "Apache-2.0 OR MIT (cabeçalho)",
+      "origem": "linha de base do repositório (commit 8de1b29); origem anterior não registrada",
+      "uso": "LEGADO: não usado pelo app (era do appv3/pyvis); não editar",
+      "bytes": 468813,
+      "sha256": "f3c1229464749a6f5a80c80867189edfdc0198be0d015c3d770aff196cb6c0a1",
+      "normalizar_eol": true
+    },
+    {
+      "caminho": "lib/vis-9.1.2/vis-network.css",
+      "nome": "vis-network (CSS)",
+      "versao": "9.1.2",
+      "licenca": "Apache-2.0 OR MIT (pacote vis-network; arquivo minificado sem cabeçalho)",
+      "origem": "linha de base do repositório (commit 8de1b29)",
+      "uso": "LEGADO: não usado pelo app; não editar",
+      "bytes": 220163,
+      "sha256": "2e82d445ad5878ea881652470ce632601f8f55f1b99e6ebecdff8614600e6d0e",
+      "normalizar_eol": true
+    },
+    {
+      "caminho": "lib/tom-select/tom-select.complete.min.js",
+      "nome": "Tom Select",
+      "versao": "2.0.0-rc.4",
+      "licenca": "Apache-2.0 (cabeçalho)",
+      "origem": "linha de base do repositório (commit 8de1b29)",
+      "uso": "LEGADO: não usado pelo app; não editar",
+      "bytes": 44776,
+      "sha256": "7f67501325a15e9ecce68dccb26812eb327f1aae295c5c52c524ec62b3f13dcd",
+      "normalizar_eol": true
+    },
+    {
+      "caminho": "lib/tom-select/tom-select.css",
+      "nome": "Tom Select (CSS)",
+      "versao": "2.0.0-rc.4",
+      "licenca": "Apache-2.0 (cabeçalho)",
+      "origem": "linha de base do repositório (commit 8de1b29)",
+      "uso": "LEGADO: não usado pelo app; não editar",
+      "bytes": 9328,
+      "sha256": "260a9419fb65dbd685f5f109f8e6de3d8b979a154050af93a761a22d34ede784",
+      "normalizar_eol": true
+    },
+    {
+      "caminho": "lib/bindings/utils.js",
+      "nome": "pyvis bindings (utils.js)",
+      "versao": "não informada no arquivo",
+      "licenca": "sem cabeçalho de licença no arquivo (parte do pacote pyvis, BSD-3-Clause segundo o pacote)",
+      "origem": "linha de base do repositório (commit 8de1b29); gerado/copiado pelo pyvis",
+      "uso": "LEGADO: não usado pelo app; não editar",
+      "bytes": 6311,
+      "sha256": "3113c73317c30c99eaafbc782916160ce7d23183a148615da0496643e9560cb0",
+      "normalizar_eol": true
+    }
+  ],
+  "observacao_eol": "Arquivos com normalizar_eol=true (legados de lib/) têm o hash do conteúdo com quebras de linha LF, igual ao blob do git: o checkout no Windows com core.autocrlf=true os grava em CRLF. Os ativos (normalizar_eol=false) são marcados -text no .gitattributes e conferidos byte a byte."
+}

@@ -1,0 +1,3 @@
+# Assets vendorizados ativos: bytes exatos (o SHA-256 do lib/MANIFESTO.json não pode depender do autocrlf).
+componente_grafo/vis-network.min.js -text
+componente_mapa/data/brasil.topo.json -text
