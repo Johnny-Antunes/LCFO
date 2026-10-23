@@ -1,0 +1,4 @@
+# Dependências SÓ de desenvolvimento/teste (nunca do app; a máquina corporativa não precisa delas).
+# Teste de navegador do grafo: tests/test_grafo_navegador.py (pula sozinho se o playwright faltar).
+# Depois de instalar: python -m playwright install chromium
+playwright==1.49.1
