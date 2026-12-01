@@ -24,3 +24,17 @@ grafo_relacionamento_forense.html
 # Backups automáticos do banco (correção de datas)
 backups/
 componente_mapa/_payloads/
+
+# Dados, segredos e saídas geradas (nunca versionar)
+*.sqlite
+*.sqlite3
+*.log
+.env
+.env.*
+*.parquet
+dossie_forense_*.html
+evidencia_*.png
+investigacao_*.json
+selecao_*.json
+diagnostico_datas.txt
+.venv/
