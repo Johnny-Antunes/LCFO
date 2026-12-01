@@ -23,6 +23,7 @@ AJUSTES DESTA RODADA:
     e setas sobrepostas prejudiquem a legibilidade das identificações.
   - O fallback (gerar_html_grafo) tem paridade total com o componente
     principal: grid, busca, menu de contexto, drawer redimensionável, LOD.
+    LEGADO: gerar_html_grafo e obter_vis_js_local são usadas só por appv3.py.
 """
 
 from typing import Tuple, List, Dict, Any, Optional
@@ -404,19 +405,35 @@ def processar_grafo_dataframe(df_assistencias, alvo_principal="", font_slider=11
     return vis_nodes, vis_edges, hub_id
 
 
+# vis-network vendorizado (Zero-CDN; versão e SHA-256 em lib/MANIFESTO.json).
+CAMINHO_VIS_JS = Path(__file__).parent / "componente_grafo" / "vis-network.min.js"
+
+
 def obter_vis_js_local() -> str:
-    caminho_js = Path(__file__).parent / "vis-network.min.js"
-    if caminho_js.exists():
+    """
+    LEGADO: usada só por appv3.py (via gerar_html_grafo); numa limpeza futura sai junto com ele.
+
+    Devolve o vis-network embutido num <script>. Zero-CDN: sem o arquivo local, devolve um aviso
+    visível em vez de um link externo (antes caía no cdnjs).
+    """
+    if CAMINHO_VIS_JS.exists():
         try:
-            with open(caminho_js, "r", encoding="utf-8") as f:
+            with open(CAMINHO_VIS_JS, "r", encoding="utf-8") as f:
                 return f"<script type='text/javascript'>\n{f.read()}\n</script>"
         except Exception:
             pass
-    return '<script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.9/standalone/umd/vis-network.min.js"></script>'
+    return ("<script type='text/javascript'>document.addEventListener('DOMContentLoaded', function () {"
+            "var d = document.createElement('div');"
+            "d.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;"
+            "background:#18181A;color:#FF7300;font:600 14px Segoe UI,sans-serif;text-align:center;padding:24px;';"
+            "d.textContent = 'vis-network.min.js não encontrado em componente_grafo/';"
+            "document.body.appendChild(d);});</script>")
 
 
 def gerar_html_grafo(vis_nodes_json, vis_edges_json, base_font_size=11, hub_id="", target_node_id="", layout_ativo="organico", espacamento=280, tema="dark"):
     """
+    LEGADO: usada só por appv3.py; numa limpeza futura sai junto com ele.
+
     Fallback usado quando TEM_COMPONENTE_BIDIRECIONAL é False. Paridade total ao
     componente principal: grid pontilhado, busca, menu de contexto, drawer
     redimensionável, LOD, e os 2 layouts (Orgânico/Hierarquia) com layout_ativo
