@@ -5,6 +5,10 @@ Documento de contexto: arquitetura real, decisões e invariantes. As instruçõe
 agente ficam em `CLAUDE.md`. Todo caminho citado aqui entre crases existe no repositório; o teste
 `tests/test_docs_atualizados.py` falha se algum deixar de existir.
 
+Outros documentos: `docs/GUIA_DE_ENTRADA.md` (para quem chega), `docs/DECISOES.md` (decisões e
+motivos), `docs/CODIGO_LEGADO.md` (inventário do legado) e a especificação Flowsint de 13 itens,
+`docs/LCFO_especificacao_flowsint.pdf`, cujo estado (feito/parcial) fica no `CLAUDE.md`.
+
 ---
 
 ## 1. Propósito
@@ -45,6 +49,8 @@ territorial de anomalias (visão macro) e dissecação relacional e probatória 
 - `lcfo_dominio/ingestao.py`: saneamento de planilhas (função `sanear`), única porta de entrada de dados.
 - `lcfo_dominio/mencoes.py`: menções clicáveis a entidades nos pareceres.
 - `lcfo_dominio/schema.py`: DDL e migrações.
+- Os itens da especificação Flowsint (`docs/LCFO_especificacao_flowsint.pdf`) vivem nestes módulos e
+  nas interfaces correspondentes de `lcfo_ui/`.
 
 ### Interface — `lcfo_ui/`
 - `lcfo_ui/servicos.py`: serviços de dados usados pelas telas (consultas pesadas via `run.io_bound`).
