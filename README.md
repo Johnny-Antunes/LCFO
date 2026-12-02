@@ -62,18 +62,28 @@ Alguns itens da especificação ainda estão parciais; a lista fica em `docs/EST
 
 | Termo | Significado |
 |---|---|
-| Praça | Município |
-| Blacklist | Base oficial de CPF, telefone e placa suspeitos |
-| Criações diárias | Planilha diária de novas assistências |
-| Cluster | Grupo de entidades ligadas entre si |
 | Autuar | Abrir um caso a partir de um alerta |
-| Sketch | O grafo de trabalho dentro de um caso |
-| Pivô | Expansão da rede a partir de uma entidade; cada execução fica registrada e pode ser desfeita |
+| Batismo | Dar um nome ao caso; os filtros "Nomeados" e "Não Batizados" separam casos com e sem nome |
+| Blacklist | Base oficial de CPF, telefone e placa suspeitos; dela saem as células |
+| Célula | Grupo de entidades (CPF, telefone, placa) ligadas entre si na Blacklist; cada célula pode virar um caso |
+| Cluster | O mesmo que célula (nome usado no código) |
+| Criações diárias | Planilha diária de novas assistências; o radar calcula sobre ela, e ela é cruzada com a Blacklist para achar entidades já conhecidas |
+| Flowsint | Ferramenta de investigação em grafo, de outro projeto; a análise dela inspirou a especificação de 13 itens |
+| Funil (da praça) | Painel do município com as entidades que mais se repetem e a triagem por modalidade antes de autuar |
 | Fusão | Junção de duas entidades duplicadas, sempre por decisão do analista |
+| Hub | Entidade ligada a muitas outras; não é expandida por padrão |
 | Isolar | Esconder do sketch uma entidade oficial, sem apagá-la |
 | Lixeira | Onde fica o que foi removido do sketch, com motivo; pode ser restaurado |
-| Hub | Entidade ligada a muitas outras; não é expandida por padrão |
+| Modalidade | Frente de serviço: auto/guincho, pet ou residencial |
 | Parecer | Texto técnico do caso |
+| Pivô | Expansão da rede a partir de uma entidade; cada execução fica registrada e pode ser desfeita |
+| Praça | Município |
+| Quadrilha | Nome da operação ou quadrilha que o analista associa a um caso ou a uma entidade monitorada |
+| Radar | Compara o volume do mês de cada município com a média histórica dele e marca alertas |
+| Rail | Barra fixa de ícones à esquerda, com as telas principais |
+| Sketch | O grafo de trabalho dentro de um caso |
+| Teste golden | Teste que confere que a normalização de CPF, telefone e placa não muda nenhum valor já gravado no banco |
+| Watchlist | Municípios de alto risco cadastrados pelo analista; aparecem em alerta no radar |
 
 ## Limitações conhecidas
 
