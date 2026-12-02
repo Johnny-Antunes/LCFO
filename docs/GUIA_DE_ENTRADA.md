@@ -5,11 +5,11 @@ Para quem vai assumir o LCFO. Leia este guia, depois `docs/DECISOES.md` e `docs/
 ## 1. Ambiente
 
 - **Python 3.12 ou mais novo.**
-- **Pacotes do app:** nicegui, pandas, numpy, networkx, openpyxl e Pillow. Para os testes: pytest e
-  pytest-asyncio. Ainda não há um requirements.txt do app (pendência); instale com
-  `python -m pip install nicegui pandas numpy networkx openpyxl Pillow pytest pytest-asyncio`.
-- **Opcional, só para o teste de navegador:** `requirements-dev.txt` (Playwright), seguido de
-  `python -m playwright install chromium`. Sem ele, `tests/test_grafo_navegador.py` é pulado.
+- **Pacotes do app:** `python -m pip install -r requirements.txt` (nicegui, pandas, numpy, networkx,
+  openpyxl e Pillow, com as versões fixadas).
+- **Pacotes de teste:** `python -m pip install -r requirements-dev.txt` (pytest, pytest-asyncio e
+  Playwright). Para o teste de navegador, depois: `python -m playwright install chromium`. Sem o
+  Chromium, `tests/test_grafo_navegador.py` é pulado.
 - **Rodar o app:** `python app_nicegui.py` e abrir o endereço que aparecer no terminal.
 - **Banco:** banco_fraudes.db, na mesma pasta do `database.py`. Não está no Git: peça uma cópia.
   Sem ele o app abre vazio.
@@ -61,7 +61,6 @@ O que é legado está em `docs/CODIGO_LEGADO.md`.
 - **`database.py` grande:** mistura conexão, ingestão antiga, consultas e correção de datas.
 - **Dois caminhos de ingestão:** o diálogo rápido (`lcfo_ui/dialogos.py`, sem prévia) e a tela
   Ingestão (com prévia). Os dois passam por `sanear`.
-- **Sem banco, `tests/test_cache_grafo.py` falha** em vez de pular (correção simples, ainda não feita).
 - **Conflito entre abas:** duas abas no mesmo sketch podem sobrescrever o trabalho uma da outra sem aviso.
 - **Cache do navegador:** os arquivos dos componentes podem ficar guardados por até uma hora; depois
   de atualizar arquivos, recarregue com Ctrl+F5.
@@ -70,7 +69,25 @@ O que é legado está em `docs/CODIGO_LEGADO.md`.
 - **Pendências da especificação Flowsint:** lista em `CLAUDE.md` (seção "Especificação Flowsint");
   o texto completo está em `docs/LCFO_especificacao_flowsint.pdf`.
 
-## 5. Tags locais
+## 5. Atalhos de teclado
+
+| Onde | Atalho | O que faz |
+|---|---|---|
+| Qualquer tela | Ctrl+J | Busca global (casos, entidades, municípios e comandos) |
+| Qualquer tela | Ctrl+B | Mostra ou esconde o painel lateral |
+| Mesa do Caso | Ctrl+L | Mostra ou esconde as notas da mesa |
+| Grafo | N (ou duplo clique no fundo) | Incluir uma entidade; Tab alterna o tipo, Enter confirma, Esc cancela |
+| Grafo | Ctrl+V | Colar uma lista de entidades, com detecção do tipo |
+| Grafo | Alt+arrastar de um nó a outro | Criar um vínculo; Enter grava, Esc descarta |
+| Grafo | S (segurar) | Seleção por área enquanto a tecla estiver pressionada |
+| Grafo | Ctrl+A | Selecionar tudo o que está visível |
+| Grafo | Shift+clique | Acrescentar ou tirar um nó da seleção |
+| Grafo | Delete | Pedir a remoção da seleção (ou do nó aberto), com motivo; vai para a lixeira |
+| Mapa | / | Buscar estado ou município |
+| Mapa | + e - | Aproximar e afastar |
+| Mapa | Esc | Fechar a busca ou subir um nível |
+
+## 6. Tags locais
 
 `trabalho` marca o último ponto copiado para o PC do trabalho; `antes-da-limpeza` é o ponto de
 retorno antes de remover o legado. Ficam só nesta máquina: nunca enviar tags ao GitHub. Para comparar:
