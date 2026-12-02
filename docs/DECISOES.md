@@ -1,0 +1,24 @@
+# Decisões de arquitetura
+
+Decisões já tomadas e o motivo. Mudar alguma delas é decisão de projeto, não de implementação:
+discuta antes.
+
+| Decisão | Motivo |
+|---|---|
+| **NiceGUI** como interface (FastAPI só por baixo) | Tudo em Python, com estado por sessão e atualização parcial da tela por WebSocket. Substituiu a versão em Streamlit (`appv3.py`, hoje legado). |
+| **SQLite em WAL**, banco ao lado de `database.py` | Arquivo único, sem servidor para instalar na máquina corporativa. O WAL deixa a leitura correr durante as gravações longas, como a ingestão e os pivôs. |
+| **Canvas 2D em iframes** (`componente_mapa/`, `componente_grafo/`) | Desenho rápido de milhares de municípios e nós, isolado do restante da página. O Python só envia dados e recebe pedidos. |
+| **Zero-CDN**, com plano B só para o vis-network | A rede corporativa é restrita. Tudo é servido localmente; o vis-network tem a CDN fixada (mesma versão) como último recurso porque o arquivo local falhou no PC do trabalho. |
+| **Malha municipal própria** (IBGE) | Sem tiles nem geocodificador externo. O código IBGE de 7 dígitos é a âncora de cada município. |
+| **`lcfo_dominio/` sem NiceGUI** | As regras (tipos, sketch, fusão, pivôs, ingestão) ficam testáveis com pytest e reaproveitáveis. A interface só chama. |
+| **Ids `PREFIXO_valorCanônico`** (CPF_, TEL_, PLACA_…) | A identidade é o valor normalizado, nunca o rótulo. A normalização é travada por teste golden. |
+| **O iframe nunca grava** | O grafo só pede; o Python grava em transação, registra o evento e responde com o estado final. Evita duas fontes da verdade. |
+| **Toda escrita do sketch gera evento** | Cadeia de custódia: quem, quando e o quê. |
+| **Dado oficial imutável** (cluster, blacklist) | É evidência. Só pode ser isolado ou anotado por cima, nunca editado ou removido. |
+| **Fusão sempre manual** | O sistema sugere duplicatas, mas só o analista decide. Uma entidade oficial nunca é absorvida, e o desfazer segue a ordem inversa. |
+| **Lixeira com restauração** | Remover é lógico (motivo, autor, lote); restaurar devolve o lote inteiro. Nada é apagado fisicamente. |
+| **Seguradora como atributo da aresta, não como nó** | Como nó, ela ligava tudo a tudo e criava um "novelo" artificial. |
+| **Arcos de "deslocamento improvável"** (não "impossível") | A base só tem datas, sem hora: o sistema aponta o improvável, não prova o impossível. |
+| **Radar pela razão sobre a média histórica** | Mês corrente dividido pela média do município: simples de explicar ao analista (não é z-score). |
+| **Testes numa cópia do banco** | O banco real nunca é tocado pelos testes (`tests/conftest.py`). |
+| **`database.py` não muda de lugar** | O caminho do banco é calculado a partir dele; movê-lo faria o SQLite criar um banco vazio sem avisar. |
