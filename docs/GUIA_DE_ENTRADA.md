@@ -1,0 +1,78 @@
+# Guia de entrada
+
+Para quem vai assumir o LCFO. Leia este guia, depois `docs/DECISOES.md` e `docs/LCFO_CONTEXTO_GERAL.md`.
+
+## 1. Ambiente
+
+- **Python 3.12 ou mais novo.**
+- **Pacotes do app:** nicegui, pandas, numpy, networkx, openpyxl e Pillow. Para os testes: pytest e
+  pytest-asyncio. Ainda não há um requirements.txt do app (pendência); instale com
+  `python -m pip install nicegui pandas numpy networkx openpyxl Pillow pytest pytest-asyncio`.
+- **Opcional, só para o teste de navegador:** `requirements-dev.txt` (Playwright), seguido de
+  `python -m playwright install chromium`. Sem ele, `tests/test_grafo_navegador.py` é pulado.
+- **Rodar o app:** `python app_nicegui.py` e abrir o endereço que aparecer no terminal.
+- **Banco:** banco_fraudes.db, na mesma pasta do `database.py`. Não está no Git: peça uma cópia.
+  Sem ele o app abre vazio.
+- **Testes:** `python -m pytest` roda a suíte completa (leva alguns minutos). Durante o trabalho,
+  `python -m pytest tests/test_<nome>.py -x -q`. Os testes copiam o banco para uma pasta temporária
+  (`tests/conftest.py`); sem banco, os que dependem de dados são pulados.
+
+## 2. Mapa das pastas
+
+| Pasta ou arquivo | Camada | O que tem |
+|---|---|---|
+| `lcfo_dominio/` | Domínio | Regras sem interface: tipos de entidade, sketch, fusão, pivôs, ingestão, menções, tipos customizados e o esquema do banco. Não importa NiceGUI. |
+| `lcfo_ui/` | Interface | NiceGUI: página, sessão, serviços (`lcfo_ui/servicos.py`), diálogos e as telas em `lcfo_ui/telas/`. Detalhes em `lcfo_ui/README_ARQUITETURA.md`. |
+| `componente_grafo/` | Navegador | O grafo (vis-network em Canvas) dentro de um iframe. |
+| `componente_mapa/` | Navegador | O mapa territorial em Canvas 2D dentro de um iframe, com a malha do IBGE. |
+| `database.py` | Dados | Conexão SQLite, ingestão das planilhas, consultas e correção de datas. |
+| `graph_engine.py`, `anomalias_engine.py`, `territorio_engine.py`, `correlation_engine.py`, `enrich_engine.py`, `exif_engine.py`, `utils.py` | Motores | Cálculo de redes, radar de anomalias, mapa, correlações e saneamento. |
+| `tools/` | Apoio | Ferramentas rodadas à mão (verificar assets, gerar malha, gerar massa de teste). |
+| `lib/` | Terceiros | Manifesto dos arquivos vendorizados e bibliotecas legadas. |
+| `tests/` | Testes | pytest, mais um teste de navegador com Playwright. |
+
+O que é legado está em `docs/CODIGO_LEGADO.md`.
+
+## 3. Regras que não podem ser quebradas
+
+- **Zero-CDN, com plano B:** o app não busca nada na internet. A única exceção é o vis-network, que
+  tenta o arquivo local e só depois a CDN fixada na mesma versão. Detalhes em
+  `docs/LCFO_CONTEXTO_GERAL.md` (seção 6); guarda em `tests/test_zero_cdn.py`.
+- **Banco real fora do Git:** nunca commitar banco, planilha, backup, log ou payload. O
+  `.gitignore` cobre esses arquivos; confira antes de cada push.
+- **`database.py` não muda de lugar:** o caminho do banco é calculado a partir dele.
+- **Ingestão:** toda planilha passa por `sanear` em `lcfo_dominio/ingestao.py`. Datas ISO
+  (ano-mês-dia) nunca são lidas com "dia primeiro": foi esse erro que inverteu dia e mês numa
+  ingestão antiga. A correção é feita em duas etapas (Simular, com relatório e backup → Aplicar);
+  `diagnostico_datas.py` e `tools/verificar_servico.py` diagnosticam sem alterar nada.
+- **Dado oficial é imutável, remoção é lógica, fusão é manual e toda escrita registra evento:** ver
+  `docs/DECISOES.md`.
+- **O iframe nunca grava no banco:** ele pede ao Python, que grava e responde.
+
+## 4. Pontos frágeis conhecidos
+
+- **`componente_grafo/index.html`** é o maior arquivo do projeto: todo o JavaScript do grafo num só
+  HTML, inclusive o Web Worker embutido. Mudanças nele pedem cuidado e conferência no navegador.
+- **Interações do grafo sem teste de navegador:** o teste automático só confere que o grafo carrega.
+  Quick-add, vínculo manual, posições e filtros dependem de conferência manual.
+- **Funções longas:** `_montar_cockpit` em `lcfo_ui/telas/centro_comando.py`, `criar_sidebar` e
+  `sidebar_container` em `lcfo_ui/sidebar.py`, `render` em `lcfo_ui/telas/mesa.py` e
+  `garantir_schema_db` em `database.py`.
+- **`database.py` grande:** mistura conexão, ingestão antiga, consultas e correção de datas.
+- **Dois caminhos de ingestão:** o diálogo rápido (`lcfo_ui/dialogos.py`, sem prévia) e a tela
+  Ingestão (com prévia). Os dois passam por `sanear`.
+- **Sem banco, `tests/test_cache_grafo.py` falha** em vez de pular (correção simples, ainda não feita).
+- **Conflito entre abas:** duas abas no mesmo sketch podem sobrescrever o trabalho uma da outra sem aviso.
+- **Cache do navegador:** os arquivos dos componentes podem ficar guardados por até uma hora; depois
+  de atualizar arquivos, recarregue com Ctrl+F5.
+- **No PC do trabalho, o arquivo local do vis-network não executou** (causa não investigada); o
+  plano B pela CDN cobre isso enquanto houver internet.
+- **Pendências da especificação Flowsint:** lista em `CLAUDE.md` (seção "Especificação Flowsint");
+  o texto completo está em `docs/LCFO_especificacao_flowsint.pdf`.
+
+## 5. Tags locais
+
+`trabalho` marca o último ponto copiado para o PC do trabalho; `antes-da-limpeza` é o ponto de
+retorno antes de remover o legado. Ficam só nesta máquina: nunca enviar tags ao GitHub. Para comparar:
+`git diff --stat antes-da-limpeza HEAD`; para ver um arquivo antigo:
+`git show antes-da-limpeza:<caminho>`.
