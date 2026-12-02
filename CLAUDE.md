@@ -21,6 +21,11 @@ Especificação Flowsint (13 itens): `docs/LCFO_especificacao_flowsint.pdf`.
    Playwright (`requirements-dev.txt`).
 5. **Fluxo:** plano curto, commits pequenos (um por assunto), mostrar o diff antes de refatorar.
    Sem amend, reset ou force push.
+   - Ao concluir uma tarefa que altera arquivos do app, listar cada arquivo alterado com tamanho,
+     SHA-256 e o caminho no github.com para baixar.
+   - Se o `git push` for bloqueado por permissão, avisar e pedir que o usuário envie.
+   - Com mais de uma pessoa no projeto, cada uma trabalha em branch própria; o que entra na main é
+     revisado pelo dono do projeto.
 6. **Nunca ao GitHub:** banco (*.db e afins), planilhas (*.csv, *.xlsx), backups/, logs, pastas _payloads/ ou
    qualquer arquivo com dados. Antes de cada push, conferir os arquivos com `git diff --name-only`.
    LGPD: nenhum CPF em log ou commit.
@@ -53,10 +58,12 @@ Especificação Flowsint (13 itens): `docs/LCFO_especificacao_flowsint.pdf`.
 - Só os arquivos do app; testes e documentação não precisam ir. Arquivos grandes ou vendorizados vão
   inteiros, conferidos por tamanho e SHA-256.
 - Mover a tag (`git tag -f trabalho`) só depois que o usuário confirmar a cópia.
-- Tags são locais: nunca enviar ao GitHub (`trabalho`, `antes-da-limpeza`, `pre-zero-cdn`).
+- A tag `trabalho` nunca vai ao GitHub. As demais (`antes-da-limpeza`, `pre-zero-cdn` e outras) só
+  são enviadas se o usuário pedir.
 
 ## Legado (não editar, não importar)
 `appv3.py`, `grafo_component.py`, `lib/vis-9.1.2/`, `lib/tom-select/`, `lib/bindings/` e o HTML
 grafo_relacionamento_forense.html (ignorado pelo git). appv2.py é citado no histórico mas não existe
 neste repositório. `gerar_html_grafo` e `obter_vis_js_local` (`graph_engine.py`) existem só para o
 `appv3.py` e saem junto com ele numa limpeza futura. Inventário completo: `docs/CODIGO_LEGADO.md`.
+NÃO remover `gerar_ibge_dados.py` (regera o `ibge_dados.py` que o app usa) nem `diagnostico_datas.py`.
