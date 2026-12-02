@@ -1,4 +1,7 @@
 # Dependências SÓ de desenvolvimento/teste (nunca do app; a máquina corporativa não precisa delas).
+# Instalar depois do requirements.txt:  python -m pip install -r requirements-dev.txt
+pytest==9.1.1
+pytest-asyncio==1.4.0
 # Teste de navegador do grafo: tests/test_grafo_navegador.py (pula sozinho se o playwright faltar).
 # Depois de instalar: python -m playwright install chromium
 playwright==1.49.1

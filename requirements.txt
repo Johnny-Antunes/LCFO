@@ -1,0 +1,9 @@
+# Dependências do app LCFO (Python 3.12 ou mais novo). Instalar com:
+#   python -m pip install -r requirements.txt
+# Versões fixadas nas que a suíte de testes valida. Testes: requirements-dev.txt.
+nicegui==3.17.1
+pandas==3.0.5
+numpy==2.5.2
+networkx==3.6.1
+openpyxl==3.1.5
+Pillow==12.3.0
