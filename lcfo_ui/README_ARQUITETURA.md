@@ -57,7 +57,7 @@ Testar o mapa isolado (sem o app): `python -m http.server` dentro de `componente
 
 ## Como evoluir sem perder recursos
 
-1. **Antes de mexer:** `python -m pytest -q` precisa passar (o teste de fumaça percorre todas as telas e painéis contra uma CÓPIA do banco real; ver `tests/conftest.py`).
+1. **Antes de mexer:** `python -m pytest -q` precisa passar. O teste de fumaça percorre todas as telas e painéis numa CÓPIA do banco (ver `tests/conftest.py`), mas é pulado inteiro sem banco: gere o banco de demonstração (`python tools/gerar_banco_demo.py`) e rode com LCFO_DEMO=1.
 2. **Tela nova:** crie `telas/<minha_tela>.py` com `def render(ctx)`, e adicione um `elif` em `workspace.py` e um botão em `rail.py`.
 3. **Painel novo na mesa:** crie `telas/paineis/<meu_painel>.py` com `def render(m, lado)`, registre em `PAINEIS` e em `config.OPCOES_TOOLBAR` / `ICONE_TOOLBAR`. Os dados já calculados chegam em `m` (`ContextoMesa`).
 4. **Substituir um painel (ex.: o mapa da Fase 2):** troque só o arquivo do painel; o resto não muda.

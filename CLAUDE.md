@@ -10,11 +10,12 @@ Histórico e invariantes: `docs/LCFO_CONTEXTO_GERAL.md`. Entrada: `docs/GUIA_DE_
    o arquivo local e, só se falhar, a CDN (cdnjs, versão fixada em `lib/MANIFESTO.json`). `tools/` pode usar
    internet. Guarda: `tests/test_zero_cdn.py`.
 2. **Caminhos:** NÃO mova `database.py` nem reestruture pastas sem autorização (o banco é resolvido a partir
-   dele; LCFO_DB_PATH só é usada pelos testes).
+   dele, a menos que LCFO_DB_PATH aponte outro arquivo; o app e os testes obedecem essa variável).
 3. **Padrão visual:** fundo `#18181A`, bordas `#2B2B2F`, vidro `backdrop-blur-md bg-[#18181A]/90`, destaque
    `#FF7300`. Centro de Comando e Mesa sem rolagem de página (`h-screen overflow-hidden`); Ingestão,
    Configurações e telas de formulário/lista rolam num contêiner interno.
-4. **Testes:** teste focado após cada mudança; suíte completa antes de concluir (inclui `tests/test_fumaca.py`).
+4. **Testes:** teste focado após cada mudança; suíte completa antes de concluir (inclui `tests/test_fumaca.py`,
+   que é pulado inteiro sem banco: use LCFO_DEMO=1 com `tools/gerar_banco_demo.py`).
    Sempre numa CÓPIA do banco (`tests/conftest.py`). `tests/test_grafo_navegador.py` pula sem o Playwright
    (`requirements-dev.txt`). Teste que precisa de dados pula com "banco sem dados ingeridos"; teste que grava
    no sketch apaga só o que criou; protocolo iframe↔Python muda dos dois lados e com teste.
