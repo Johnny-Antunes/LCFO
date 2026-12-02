@@ -99,8 +99,12 @@ COLUNAS = ["NRO_ASSISTENCIA", "DATA_DO_EXPEDIENTE", "TITULAR", "CPF_CNPJ_USUARIO
 
 # ------------------------------------------------------------------ geradores de entidades
 def cpf(rng):
+    """CPF fictício com dígito verificador válido (sorteia 11 dígitos, como antes, e recalcula os 2 últimos)."""
     while True:
-        v = "".join(str(rng.randint(0, 9)) for _ in range(11))
+        d = [rng.randint(0, 9) for _ in range(11)][:9]
+        for n in (9, 10):
+            d.append(sum(d[i] * (n + 1 - i) for i in range(n)) * 10 % 11 % 10)
+        v = "".join(map(str, d))
         if len(set(v)) > 1:
             return v
 
@@ -116,7 +120,7 @@ def placa(rng):
 
 
 def nome(rng):
-    return f"{rng.choice(PRENOMES)} {rng.choice(SOBRENOMES)} {rng.choice(SOBRENOMES)}"
+    return f"{rng.choice(PRENOMES)} {rng.choice(SOBRENOMES)} {rng.choice(SOBRENOMES)} FICTÍCIA"
 
 
 def grafia(rng, cid, uf):

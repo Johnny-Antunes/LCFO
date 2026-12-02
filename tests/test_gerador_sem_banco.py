@@ -42,3 +42,16 @@ def test_codigo_da_geracao_nao_usa_sqlite():
     fonte = FERRAMENTA.read_text(encoding="utf-8")
     assert "sqlite3" not in fonte
     assert "banco_fraudes" not in fonte
+
+
+def test_cpfs_validos_e_nomes_marcados(tmp_path):
+    sys.path.insert(0, str(RAIZ / "tools"))
+    import gerar_criacoes_teste as gerador
+    from lcfo_dominio.tipos import cpf_valido
+
+    gerador.gerar(tmp_path, "2026-09", 1, 200, 7)
+    linhas = (tmp_path / "TESTE_CRIACOES_2026-09.csv").read_text(encoding="utf-8-sig").splitlines()[1:]
+    campos = [ln.split(";") for ln in linhas]
+    normais = [c for c in campos if c[2] not in ("SEM NUMERO", "SEM CONTATO")]
+    assert normais and all(cpf_valido(c[3]) for c in normais)
+    assert all(c[2].endswith(" FICTÍCIA") for c in normais)
