@@ -14,23 +14,25 @@ Esforço: P até 2 dias, M até 1 semana, G mais de 1 semana.
 | 2 | Filtro de tipos da Base Mestra lido do registro de tipos (`lcfo_ui/telas/base_mestra.py`) | A lista está fixa no código; tipos novos e customizados não aparecem, contra o critério do item 1 da especificação | P | Baixo |
 | 3 | Guarda Zero-CDN cobrindo também os motores da raiz (`database.py`, `utils.py` e os demais) | Hoje o teste não confere esses arquivos; nenhum tem endereço de internet, e o teste garante que continue assim | P | Baixo (só teste) |
 | 4 | Validar na base real da empresa: teste golden, migração dos sketches e `tools/verificar_servico.py` | Tudo foi testado só na base local; a base da empresa tem dados que a local não tem | P | Baixo (leitura e cópia de segurança) |
-| 5 | Aposentar a tabela antiga de posições (`caso_layout_posicoes`), depois de migrar o que restar nela | O grafo já grava só em `sketch_posicoes`, mas ainda lê a antiga como reserva, e as funções antigas escondem erros. Depende do passo 4 | P | Médio |
-| 6 | Tirar a coluna antiga `nos_extras_json` e as funções sem uso `salvar_nos_extras_sketch` e `carregar_nos_extras_sketch` | Fecha a migração do item 5 da especificação, que previa manter a coluna só por um tempo. Depende do passo 4 | P | Médio (mexe no esquema do banco) |
-| 7 | Testes no navegador dos itens 2, 3, 8 e 12 (quick-add, vínculo manual, posições, filtros) | Hoje só a carga do grafo é testada no navegador; o resto depende de conferência manual | M | Baixo (só testes) |
-| 8 | Limpeza do código legado, conforme `docs/CODIGO_LEGADO.md` | Menos código morto para manter e um script (`gerar_rede.py`) que contraria o Zero-CDN | P | Baixo, com a tag `antes-da-limpeza` como ponto de retorno |
-| 9 | Aviso de conflito entre duas abas no mesmo sketch | Hoje uma aba pode sobrescrever o trabalho da outra sem aviso | M | Médio (mexe em todas as gravações do sketch) |
-| 10 | "Criar sketch da seleção" e "criar sketch com o que está visível" | Ganho direto para o analista: recortar uma célula num caso novo; fecha o item 12 | M | Baixo |
-| 11 | Ingestão de planilhas grandes em partes | Hoje a planilha é lida inteira na memória; só vale se os arquivos forem realmente grandes | M | Médio (mexe na leitura, onde já houve o bug de datas) |
-| 12 | Layout "força" no grafo | Completa o item 8; árvore e leque já atendem | G | Médio |
-| 13 | Dividir `componente_grafo/index.html` em partes | Arquivo grande e difícil de mudar com segurança. Só depois do passo 7 | G | Alto (regressões no grafo) |
-| 14 | Medir as metas de desempenho da especificação | Só parte das metas tem teste (por exemplo, carregar as entidades do sketch) | M | Baixo (só testes) |
+| 5 | Auditoria dos dados já ingeridos: ferramenta somente leitura (auditar_ingestao.py, a criar em `tools/`) que verifica datas no futuro ou fora de faixa plausível, datas dentro do campo de serviço, registros sem código IBGE, duplicatas, nulos por coluna e a distribuição mensal, imprimindo só contagens, nunca identificadores. Reaproveita `diagnostico_datas.py` e `tools/verificar_servico.py` | Meses futuros foram observados na linha do tempo, e a causa ainda precisa de diagnóstico. Uma data no futuro faz o radar avaliar o mês errado (ver `docs/REGRAS_DE_RISCO.md`) | P a M | Baixo (só leitura) |
+| 6 | Calibrar falsos positivos com base em `docs/REGRAS_DE_RISCO.md` | As regras têm riscos conhecidos de falso positivo e negativo, e o score não tem teste por regra. Começar criando testes por pilar com dados fictícios e medindo as contagens antes e depois. Depende dos passos 4 e 5 | M | Médio (muda alertas e a ordem da fila) |
+| 7 | Aposentar a tabela antiga de posições (`caso_layout_posicoes`), depois de migrar o que restar nela | O grafo já grava só em `sketch_posicoes`, mas ainda lê a antiga como reserva, e as funções antigas escondem erros. Depende do passo 4 | P | Médio |
+| 8 | Tirar a coluna antiga `nos_extras_json` e as funções sem uso `salvar_nos_extras_sketch` e `carregar_nos_extras_sketch` | Fecha a migração do item 5 da especificação, que previa manter a coluna só por um tempo. Depende do passo 4 | P | Médio (mexe no esquema do banco) |
+| 9 | Testes no navegador dos itens 2, 3, 8 e 12 (quick-add, vínculo manual, posições, filtros) | Hoje só a carga do grafo é testada no navegador; o resto depende de conferência manual | M | Baixo (só testes) |
+| 10 | Limpeza do código legado, conforme `docs/CODIGO_LEGADO.md` | Menos código morto para manter e um script (`gerar_rede.py`) que contraria o Zero-CDN | P | Baixo, com a tag `antes-da-limpeza` como ponto de retorno |
+| 11 | Aviso de conflito entre duas abas no mesmo sketch | Hoje uma aba pode sobrescrever o trabalho da outra sem aviso | M | Médio (mexe em todas as gravações do sketch) |
+| 12 | "Criar sketch da seleção" e "criar sketch com o que está visível" | Ganho direto para o analista: recortar uma célula num caso novo; fecha o item 12 | M | Baixo |
+| 13 | Ingestão de planilhas grandes em partes | Hoje a planilha é lida inteira na memória; só vale se os arquivos forem realmente grandes | M | Médio (mexe na leitura, onde já houve o bug de datas) |
+| 14 | Layout "força" no grafo | Completa o item 8; árvore e leque já atendem | G | Médio |
+| 15 | Dividir `componente_grafo/index.html` em partes | Arquivo grande e difícil de mudar com segurança. Só depois do passo 9 | G | Alto (regressões no grafo) |
+| 16 | Medir as metas de desempenho da especificação | Só parte das metas tem teste (por exemplo, carregar as entidades do sketch) | M | Baixo (só testes) |
 
 ### Passos pequenos que dependem do dono do projeto (conferência visual)
 
 | Passo | Motivo | Esforço | Risco |
 |---|---|---|---|
 | Conferir as menções nos pareceres no Chrome e no Edge (colar e formatar texto com menções) | Risco registrado no item 11 da especificação: o editor pode apagar as menções | P | Baixo |
-| Descrever o que difere no mapa do Radar entre os dois PCs | A investigação está parada à espera dessa descrição | P | Baixo |
+| Descrever o que difere no mapa do Radar entre duas máquinas que rodam o mesmo código | A investigação está parada à espera dessa descrição | P | Baixo |
 
 ## 2. Decisões em aberto
 
@@ -44,7 +46,7 @@ Esforço: P até 2 dias, M até 1 semana, G mais de 1 semana.
   várias pessoas ao mesmo tempo, ou a equipe que vai manter o projeto).
 - **Quem decide:** o dono do projeto.
 
-### Por que o arquivo local do vis-network falha no PC do trabalho
+### Por que o arquivo local do vis-network falha em algumas máquinas
 - **O que se sabe:** o arquivo no disco tem o mesmo hash do repositório, mas o navegador acusa erro
   de sintaxe no início do arquivo (linha 4), onde só há comentário. Isso indica que o conteúdo que
   chega ao navegador não é o do disco. Suspeita: algo no caminho, como antivírus ou proxy.
@@ -52,6 +54,22 @@ Esforço: P até 2 dias, M até 1 semana, G mais de 1 semana.
   o endereço direto do arquivo e comparando o conteúdo recebido nas ferramentas do navegador (P);
   pedir à TI uma exceção, se a causa for o antivírus (a definir).
 - **Quem decide:** o dono do projeto; a TI da empresa, se for preciso mudar antivírus ou proxy.
+
+### Análise de reembolsos
+- **O que se sabe:** toda fraude passa pela criação de uma assistência, mas hoje o score e os mapas
+  olham só o uso de serviços. Não há no app nenhuma base de reembolsos.
+- **A definir:** se existe uma base de planilhas de reembolsos pagos; quais colunas ela traria; e que
+  chave a ligaria à assistência de origem (por exemplo, o número da assistência).
+- **Custo:** a definir, depois de conhecer a base.
+- **Quem decide:** o dono do projeto, com a área que detém os dados de reembolso.
+
+### Assistência médica
+- **O que se sabe:** os serviços médicos já estão na base e hoje contam como auto/guincho (ver
+  `docs/MODALIDADES_E_SERVICOS.md`).
+- **A definir:** os nomes reais desses serviços (levantar com `tools/listar_servicos.py`) e a conversa
+  com a empresa sobre dados de saúde (LGPD), antes de criar uma modalidade própria.
+- **Custo:** M para a modalidade, depois de decidido.
+- **Quem decide:** a empresa (LGPD) e o dono do projeto.
 
 ### Dois caminhos de ingestão
 - **O que se sabe:** o diálogo rápido (`lcfo_ui/dialogos.py`) grava sem prévia; a tela Ingestão grava
@@ -92,5 +110,7 @@ Esforço: P até 2 dias, M até 1 semana, G mais de 1 semana.
 - Testes dos diálogos de fusão, pivôs, detalhes, Configurações e Base Mestra, hoje só abertos pelo
   teste de fumaça. Esforço M, risco baixo.
 - Teste no navegador do mapa (hoje só o grafo tem). Esforço M, risco baixo.
+- Padronizar o idioma da interface: há textos em inglês (Investigations, Cases, Entities, Properties,
+  Neighbors, Relations). Esforço P, risco baixo.
 - O `database.py` cria as pastas casos_duplicidade/ e base_criacao/ sempre que é importado,
   inclusive nos testes. Esforço P, risco baixo.
