@@ -1,8 +1,12 @@
 # Arquivos vendorizados (Zero-CDN)
 
-O LCFO roda em rede corporativa sem internet: o app não carrega nada de fora (script, CSS, fonte,
+O LCFO roda em rede corporativa restrita: o app não carrega nada de fora (script, CSS, fonte,
 ícone, imagem ou fetch). Todo arquivo de terceiros, ou asset gerado, que o projeto guarda
 localmente consta em `lib/MANIFESTO.json`, com versão, licença, origem e SHA-256.
+
+Única exceção, o plano B do vis-network: `componente_grafo/index.html` tenta primeiro o arquivo
+local e, só se ele falhar, a mesma versão (9.1.9) fixada na cdnjs. Se os dois falharem, o grafo
+mostra um aviso com os dois endereços tentados.
 
 ## Em uso pelo app
 
