@@ -21,18 +21,18 @@ inteira vive neste pacote, um assunto por arquivo.
 | `ponte_grafo.py` | Mensagens vindas do grafo (clique, layout, enrich, seleção) |
 | `navegacao.py` | `abrir_caso_overview`, `abrir_mesa_sketch`, `voltar_ao_dashboard`, ... |
 | `navbar.py`, `rail.py`, `sidebar.py` | Moldura da página |
-| `dialogos.py` | Command palette, ingestão, novo sketch, remover sketch |
+| `dialogos.py` | Gestão de bases e ingestão rápida (sem prévia), novo sketch, remover sketch. A busca Ctrl+J fica em `busca_global.py` |
 | `analises.py` | Pareceres técnicos (criar / editar) |
 | `workspace.py` | Decide qual tela desenhar |
-| `telas/*.py` | Uma tela por arquivo: `casos`, `overview`, `mesa`, `base_mestra`, `watchlist`, `centro_comando` |
-| `telas/paineis/*.py` | Um painel da mesa por arquivo + registro em `paineis/__init__.py` |
+| `telas/*.py` | Uma tela por arquivo: `casos`, `overview`, `mesa`, `base_mestra`, `watchlist`, `centro_comando`, `ingestao`, `configuracoes` |
+| `telas/paineis/*.py` | Um painel da mesa por arquivo + registro em `telas/paineis/__init__.py` |
 
 ## Fora do pacote
 
 | Arquivo | Responsabilidade |
 |---|---|
 | `territorio_engine.py` | Junção município → código IBGE, alertas do radar mês a mês (mesmas regras do radar), payloads do mapa |
-| `componente_mapa/` | Mapa em Canvas 2D sem dependências: `geografia.js` (malha → Path2D, câmera), `cores.js` (OKLab), `mapa.js` (desenho, drill, linha do tempo, ponte). Adaptado de open-apuracao-brazil (MIT) |
+| `componente_mapa/` | Mapa em Canvas 2D sem dependências: `componente_mapa/geografia.js` (malha → Path2D, câmera), `componente_mapa/cores.js` (OKLab), `componente_mapa/mapa.js` (desenho, drill, linha do tempo, ponte). Adaptado de open-apuracao-brazil (MIT) |
 | `componente_mapa/data/brasil.topo.json` | Malha própria (IBGE, Censo 2022), gerada por `tools/gerar_malha.py` |
 | `tools/gerar_malha.py` | Regera a malha a partir das APIs do IBGE (precisa de internet; rodar só se o IBGE atualizar a malha) |
 | `tools/gerar_criacoes_teste.py` | Gera Criações Diárias sintéticas com cenários de alerta plantados; `--remover` apaga do banco |
@@ -57,9 +57,9 @@ Testar o mapa isolado (sem o app): `python -m http.server` dentro de `componente
 
 ## Como evoluir sem perder recursos
 
-1. **Antes de mexer:** `python -m pytest -q` precisa passar (teste de fumaça percorre todas as telas e painéis contra o banco real).
-2. **Tela nova:** crie `telas/minha_tela.py` com `def render(ctx)`, e adicione um `elif` em `workspace.py` e um botão em `rail.py`.
-3. **Painel novo na mesa:** crie `telas/paineis/meu_painel.py` com `def render(m, lado)`, registre em `PAINEIS` e em `config.OPCOES_TOOLBAR` / `ICONE_TOOLBAR`. Os dados já calculados chegam em `m` (`ContextoMesa`).
+1. **Antes de mexer:** `python -m pytest -q` precisa passar (o teste de fumaça percorre todas as telas e painéis contra uma CÓPIA do banco real; ver `tests/conftest.py`).
+2. **Tela nova:** crie `telas/<minha_tela>.py` com `def render(ctx)`, e adicione um `elif` em `workspace.py` e um botão em `rail.py`.
+3. **Painel novo na mesa:** crie `telas/paineis/<meu_painel>.py` com `def render(m, lado)`, registre em `PAINEIS` e em `config.OPCOES_TOOLBAR` / `ICONE_TOOLBAR`. Os dados já calculados chegam em `m` (`ContextoMesa`).
 4. **Substituir um painel (ex.: o mapa da Fase 2):** troque só o arquivo do painel; o resto não muda.
 5. **Função nova de banco/motor:** escreva no motor (`database.py` etc.), exponha em `servicos.py` (com `medir(...)` se for pesada) e importe de lá.
 6. **Depois de mexer:** rode os testes de novo e faça um commit pequeno (`git add -A && git commit -m "..."`). Se algo quebrar, `git diff` mostra exatamente o que mudou.
