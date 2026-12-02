@@ -19,7 +19,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 DOCUMENTOS = [
     "CLAUDE.md", "README.md",
     "docs/LCFO_CONTEXTO_GERAL.md", "docs/GUIA_DE_ENTRADA.md", "docs/DECISOES.md", "docs/CODIGO_LEGADO.md",
-    "docs/ESTADO_ESPECIFICACAO.md",
+    "docs/ESTADO_ESPECIFICACAO.md", "docs/ROADMAP.md",
     "lcfo_ui/README_ARQUITETURA.md", "lib/LEIAME.md",
 ]
 EXTENSOES = {"py", "js", "json", "md", "html", "css", "txt", "toml", "ini", "cfg", "yml", "yaml"}
