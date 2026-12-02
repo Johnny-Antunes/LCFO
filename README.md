@@ -5,6 +5,19 @@ Ferramenta interna de inteligência forense para analistas de fraude em seguros 
 > **Uso interno.** Não redistribuir. O banco, os backups e as planilhas contêm dados pessoais (CPF,
 > telefone, placa) e nunca devem ir para o Git nem ser compartilhados (LGPD).
 
+## O problema
+
+Seguradoras e empresas de assistência oferecem **assistência 24h**: guincho, chaveiro, encanador,
+atendimento veterinário, entre outros serviços. Cada acionamento registra titular, CPF ou CNPJ,
+telefone, placa, serviço e município. O LCFO procura o **uso organizado e repetido** desses dados: os
+mesmos CPFs, telefones e placas aparecendo em muitos acionamentos, formando **células**. Para isso, cruza
+a **Blacklist** (base oficial de suspeitos) com as **Criações Diárias** (as novas assistências).
+
+No **Centro de Comando**, o **radar** compara cada município com a própria média histórica e aponta os
+alertas. No **funil da praça**, o analista escolhe as modalidades e **autua**, abrindo um caso. Na
+**Mesa do Caso**, ele investiga a rede no grafo e no mapa e registra um **parecer**. O dado oficial
+nunca é alterado, e toda ação do analista fica registrada.
+
 ## O que o LCFO faz hoje
 
 - **Centro de Comando:** mapa do Brasil com o radar de anomalias por município (volume acima da média
