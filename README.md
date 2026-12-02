@@ -29,9 +29,18 @@ Alguns itens da especificação ainda estão parciais; a lista fica em `docs/EST
 
 ## Como rodar
 
-1. `python -m pip install -r requirements.txt` (em máquinas já configuradas, não é necessário)
-2. Na pasta do projeto: `python app_nicegui.py`
-3. Abra no navegador o endereço que aparecer no terminal.
+Comandos para o PowerShell, na pasta do projeto. Em máquinas já configuradas, pule os passos 1 a 3.
+
+1. **Obter o código:** clone o repositório do GitHub (é privado; o acesso é dado pelo dono do projeto).
+2. **Ambiente virtual:** `python -m venv .venv` e, para ativar, `.venv\Scripts\Activate.ps1`
+   (no Prompt de Comando: `.venv\Scriptsctivate.bat`). A pasta .venv/ é ignorada pelo Git.
+3. **Instalar:** `python -m pip install -r requirements.txt` (e, para os testes,
+   `python -m pip install -r requirements-dev.txt`).
+4. **Banco de demonstração:** `python tools/gerar_banco_demo.py` e `$env:LCFO_DB_PATH = "demoanco_demo.db"`
+   (veja "Banco e backups").
+5. **Abrir o app:** `python app_nicegui.py`. Ele sobe na porta 8501 e abre o navegador sozinho; se não
+   abrir, acesse http://localhost:8501.
+6. **Encerrar:** Ctrl+C no terminal onde o app está rodando.
 
 ## Banco e backups
 
