@@ -132,9 +132,10 @@ def montar_blacklist(rng, g) -> tuple[list[list[str]], dict]:
 
     # Hub: um telefone usado por muitos titulares em muitos municípios.
     hub = "11900007777"
+    placas_hub = [g.placa(rng) for _ in range(3)]       # o hub também aparece com alguns veículos
     for cid, uf in MUNICIPIOS_HUB:
         linha(f"{rng.randint(1, 28):02d}/{rng.randint(1, 9):02d}/2026 14:00", g.nome(rng), cpf_valido_ficticio(rng),
-              hub, "", cid, uf, serv="SOCORRO MECANICO")
+              hub, rng.choice(placas_hub), cid, uf, serv="SOCORRO MECANICO")
 
     chave.update(celulas=celulas, hub=hub, ponte=ponte, placa_desloc=placa_desloc)
     return linhas, chave
