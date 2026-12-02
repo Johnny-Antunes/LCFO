@@ -38,3 +38,6 @@ investigacao_*.json
 selecao_*.json
 diagnostico_datas.txt
 .venv/
+
+# Banco de demonstração gerado por tools/gerar_banco_demo.py (regerar quando precisar)
+demo/
