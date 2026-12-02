@@ -7,16 +7,18 @@ Ferramenta interna de inteligência forense para analistas de fraude em seguros 
 
 ## O problema
 
-Seguradoras e empresas de assistência oferecem **assistência 24h**: guincho, chaveiro, encanador,
-atendimento veterinário, entre outros serviços. Cada acionamento registra titular, CPF ou CNPJ,
-telefone, placa, serviço e município. O LCFO procura o **uso organizado e repetido** desses dados: os
-mesmos CPFs, telefones e placas aparecendo em muitos acionamentos, formando **células**. Para isso, cruza
-a **Blacklist** (base oficial de suspeitos) com as **Criações Diárias** (as novas assistências).
-
-No **Centro de Comando**, o **radar** compara cada município com a própria média histórica e aponta os
-alertas. No **funil da praça**, o analista escolhe as modalidades e **autua**, abrindo um caso. Na
-**Mesa do Caso**, ele investiga a rede no grafo e no mapa e registra um **parecer**. O dado oficial
-nunca é alterado, e toda ação do analista fica registrada.
+Seguradoras e empresas de assistência oferecem assistência 24h (guincho, chaveiro, encanador,
+atendimento veterinário, atendimento médico…). Cada acionamento registra titular, CPF ou CNPJ, telefone,
+placa, serviço e município. O LCFO ajuda a procurar dois tipos de fraude: o uso indevido da assistência
+(por exemplo, guincho para vários veículos, muitas assistências pet direcionadas ao mesmo prestador,
+atendimentos residenciais repetidos) e o reembolso forçado (uma falta de prestador provocada para que a
+assistência vire um pedido de reembolso). O ponto em comum é que toda fraude passa pela criação de uma
+assistência, mesmo quando termina em reembolso. O app cruza a Blacklist (base oficial de suspeitos) com
+as Criações Diárias (novas assistências). No Centro de Comando, o radar compara cada município com a
+própria média histórica; no funil da praça, o analista autua. Na Mesa do Caso, investiga a rede no grafo
+e no mapa e registra um parecer. O dado oficial nunca é alterado e toda ação fica registrada. Hoje o
+score e os mapas se baseiam no uso de serviços; a análise de reembolsos é uma evolução planejada. A
+análise completa de um caso usa fontes que o app não vê (ver o guia).
 
 ## O que o LCFO faz hoje
 
