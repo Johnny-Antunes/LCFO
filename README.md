@@ -33,10 +33,10 @@ Comandos para o PowerShell, na pasta do projeto. Em máquinas já configuradas, 
 
 1. **Obter o código:** clone o repositório do GitHub (é privado; o acesso é dado pelo dono do projeto).
 2. **Ambiente virtual:** `python -m venv .venv` e, para ativar, `.venv\Scripts\Activate.ps1`
-   (no Prompt de Comando: `.venv\Scriptsctivate.bat`). A pasta .venv/ é ignorada pelo Git.
+   (no Prompt de Comando: `.venv\Scripts\activate.bat`). A pasta .venv/ é ignorada pelo Git.
 3. **Instalar:** `python -m pip install -r requirements.txt` (e, para os testes,
    `python -m pip install -r requirements-dev.txt`).
-4. **Banco de demonstração:** `python tools/gerar_banco_demo.py` e `$env:LCFO_DB_PATH = "demoanco_demo.db"`
+4. **Banco de demonstração:** `python tools/gerar_banco_demo.py` e `$env:LCFO_DB_PATH = "demo\banco_demo.db"`
    (veja "Banco e backups").
 5. **Abrir o app:** `python app_nicegui.py`. Ele sobe na porta 8501 e abre o navegador sozinho; se não
    abrir, acesse http://localhost:8501.
@@ -48,7 +48,7 @@ Comandos para o PowerShell, na pasta do projeto. Em máquinas já configuradas, 
   dados pessoais e fica só nas máquinas autorizadas; não é entregue a quem chega ao projeto.
 - **Para desenvolver, use o banco de demonstração**, com dados 100% fictícios:
   `python tools/gerar_banco_demo.py` grava o arquivo na pasta demo/ (ignorada pelo Git).
-  - Para abrir o app com ele (PowerShell): `$env:LCFO_DB_PATH = "demoanco_demo.db"` e depois
+  - Para abrir o app com ele (PowerShell): `$env:LCFO_DB_PATH = "demo\banco_demo.db"` e depois
     `python app_nicegui.py`.
   - Para os testes: `$env:LCFO_DEMO = "1"` e depois `python -m pytest`.
 - Sem banco nenhum, o app cria um banco vazio (banco_fraudes.db) na primeira execução e abre sem dados.

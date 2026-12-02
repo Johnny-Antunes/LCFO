@@ -14,7 +14,7 @@ O que vem pela frente está em `docs/ROADMAP.md`.
 - **Rodar o app:** `python app_nicegui.py` e abrir o endereço que aparecer no terminal.
 - **Banco:** use o banco de demonstração, com dados 100% fictícios: `python tools/gerar_banco_demo.py`
   grava o arquivo na pasta demo/ (ignorada pelo Git). Para o app, aponte a variável LCFO_DB_PATH para
-  ele (PowerShell: `$env:LCFO_DB_PATH = "demoanco_demo.db"`). O banco real (banco_fraudes.db, ao lado
+  ele (PowerShell: `$env:LCFO_DB_PATH = "demo\banco_demo.db"`). O banco real (banco_fraudes.db, ao lado
   do `database.py`) tem dados pessoais e fica só nas máquinas autorizadas. Sem banco nenhum, o app cria
   um banco vazio na primeira execução.
 - **Testes:** `python -m pytest` roda a suíte completa (leva alguns minutos). Durante o trabalho,
