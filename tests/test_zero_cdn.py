@@ -5,8 +5,11 @@ fonte, ícone, imagem, fetch) pode ser referenciado pelos componentes nem pelo c
 Varre componente_*/**/*.{html,js,css}, lcfo_ui/**/*.py, lcfo_dominio/**/*.py e graph_engine.py.
 Ignora comentários e o namespace http://www.w3.org/ (atributo xmlns de SVG, não é requisição).
 Arquivos de terceiros vendorizados (listados em lib/MANIFESTO.json) ficam de fora: a integridade
-deles é conferida por hash (tests/test_assets_vendorizados.py) e a ausência de requisições externas
-pelo teste de navegador (tests/test_grafo_navegador.py).
+deles é conferida por hash (tests/test_assets_vendorizados.py) e as requisições externas pelo teste
+de navegador (tests/test_grafo_navegador.py).
+
+Exceção única: o plano B do vis-network no grafo (FALLBACK_PERMITIDO), usado só quando o arquivo
+local falha. Qualquer outra URL externa, em qualquer arquivo, continua reprovando.
 """
 
 from __future__ import annotations
@@ -14,6 +17,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import sys
 import tokenize
 from pathlib import Path
 from typing import Iterator, List, Tuple
@@ -21,6 +25,15 @@ from typing import Iterator, List, Tuple
 RAIZ = Path(__file__).resolve().parent.parent
 URL = re.compile(r"https?://[^\s\"'`)<>\\]+", re.I)
 PERMITIDAS = ("http://www.w3.org/", "https://www.w3.org/")
+
+# Lista explícita de fallbacks de CDN aceitos: {arquivo: {URL exata}}. Só entra aqui o plano B do
+# vis-network: a mesma versão do arquivo local (lib/MANIFESTO.json), fixada no caminho, nunca "latest".
+# Carregado por componente_grafo/index.html apenas se o arquivo local não definir `vis`.
+FALLBACK_PERMITIDO = {
+    "componente_grafo/index.html": {
+        "https://cdnjs.cloudflare.com/ajax/libs/vis-network/9.1.9/standalone/umd/vis-network.min.js",
+    },
+}
 
 
 def vendorizados() -> set:
@@ -78,8 +91,9 @@ def violacoes() -> List[str]:
             continue
         texto = p.read_text(encoding="utf-8", errors="replace")
         for n, url in (_urls_python(texto) if p.suffix == ".py" else _urls_web(texto)):
-            if not url.startswith(PERMITIDAS):
-                achados.append(f"{rel}:{n}:{url}")
+            if url.startswith(PERMITIDAS) or url in FALLBACK_PERMITIDO.get(rel, ()):
+                continue
+            achados.append(f"{rel}:{n}:{url}")
     return achados
 
 
@@ -93,3 +107,23 @@ def test_detector_ignora_comentarios_e_xmlns():
     assert [u for _, u in _urls_web(web) if not u.startswith(PERMITIDAS)] == ["https://d.com/x.js"]
     py = "# https://a.com\nx = 'https://b.com'\n"
     assert [u for _, u in _urls_python(py)] == ["https://b.com"]
+
+
+def test_fallback_do_vis_e_unico_fixado_e_igual_ao_local():
+    vis_local = next(a for a in json.loads((RAIZ / "lib" / "MANIFESTO.json").read_text(encoding="utf-8"))["arquivos"]
+                     if a["caminho"] == "componente_grafo/vis-network.min.js")
+    (url,) = FALLBACK_PERMITIDO["componente_grafo/index.html"]
+    assert f"/vis-network/{vis_local['versao']}/" in url and "latest" not in url
+    html = (RAIZ / "componente_grafo" / "index.html").read_text(encoding="utf-8")
+    assert [u for _, u in _urls_web(html)] == [url]                   # uma única URL externa no grafo
+    assert html.index('src="vis-network.min.js"') < html.index(url)   # o local vem primeiro
+
+
+def test_url_de_fallback_em_outro_arquivo_continua_reprovando(monkeypatch, tmp_path):
+    falso = tmp_path / "componente_teste" / "x.html"
+    falso.parent.mkdir()
+    (url,) = FALLBACK_PERMITIDO["componente_grafo/index.html"]
+    falso.write_text(f'<script src="{url}"></script>', encoding="utf-8")
+    monkeypatch.setattr(sys.modules[__name__], "RAIZ", tmp_path)
+    monkeypatch.setattr(sys.modules[__name__], "vendorizados", lambda: set())
+    assert violacoes() == [f"componente_teste/x.html:1:{url}"]
