@@ -18,7 +18,7 @@ Ferramenta interna de inteligência forense para analistas de fraude em seguros 
   customizados.
 - **Busca global** com Ctrl+J.
 
-Alguns itens da especificação ainda estão parciais; a lista fica no `CLAUDE.md`.
+Alguns itens da especificação ainda estão parciais; a lista fica em `docs/ESTADO_ESPECIFICACAO.md`.
 
 ## Requisitos
 
@@ -102,4 +102,5 @@ Alguns itens da especificação ainda estão parciais; a lista fica no `CLAUDE.m
 - `docs/LCFO_especificacao_flowsint.pdf`: especificação dos 13 itens inspirados no Flowsint.
 - `lcfo_ui/README_ARQUITETURA.md`: onde fica cada parte da interface.
 - `lib/LEIAME.md`: arquivos de terceiros guardados no projeto.
-- `CLAUDE.md`: instruções para o Claude Code, com o estado atual da especificação.
+- `docs/ESTADO_ESPECIFICACAO.md`: o que da especificação está feito, parcial ou pendente.
+- `CLAUDE.md`: instruções para o Claude Code.

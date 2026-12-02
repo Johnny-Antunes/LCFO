@@ -7,7 +7,7 @@ agente ficam em `CLAUDE.md`. Todo caminho citado aqui entre crases existe no rep
 
 Outros documentos: `docs/GUIA_DE_ENTRADA.md` (para quem chega), `docs/DECISOES.md` (decisões e
 motivos), `docs/CODIGO_LEGADO.md` (inventário do legado) e a especificação Flowsint de 13 itens,
-`docs/LCFO_especificacao_flowsint.pdf`, cujo estado (feito/parcial) fica no `CLAUDE.md`.
+`docs/LCFO_especificacao_flowsint.pdf`, cujo estado (feito/parcial) fica em `docs/ESTADO_ESPECIFICACAO.md`.
 
 ---
 

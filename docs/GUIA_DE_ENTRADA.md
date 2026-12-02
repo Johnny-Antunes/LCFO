@@ -66,7 +66,7 @@ O que é legado está em `docs/CODIGO_LEGADO.md`.
   de atualizar arquivos, recarregue com Ctrl+F5.
 - **No PC do trabalho, o arquivo local do vis-network não executou** (causa não investigada); o
   plano B pela CDN cobre isso enquanto houver internet.
-- **Pendências da especificação Flowsint:** lista em `CLAUDE.md` (seção "Especificação Flowsint");
+- **Pendências da especificação Flowsint:** lista em `docs/ESTADO_ESPECIFICACAO.md`;
   o texto completo está em `docs/LCFO_especificacao_flowsint.pdf`.
 
 ## 5. Atalhos de teclado
