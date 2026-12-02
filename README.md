@@ -25,11 +25,11 @@ Alguns itens da especificação ainda estão parciais; a lista fica no `CLAUDE.m
 - Windows e Python 3.12 ou mais novo.
 - Pacotes: `requirements.txt` (app) e, para os testes, `requirements-dev.txt`.
 - Funciona sem internet. A única exceção é o grafo, que usa a internet como plano B se o arquivo
-  local da sua biblioteca falhar.
+  local da biblioteca do grafo falhar.
 
 ## Como rodar
 
-1. `python -m pip install -r requirements.txt`
+1. `python -m pip install -r requirements.txt` (em máquinas já configuradas, não é necessário)
 2. Na pasta do projeto: `python app_nicegui.py`
 3. Abra no navegador o endereço que aparecer no terminal.
 
