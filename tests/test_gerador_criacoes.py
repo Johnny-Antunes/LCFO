@@ -20,7 +20,7 @@ import gerar_criacoes_teste as gerador  # noqa: E402
 
 def test_cenarios_plantados_aparecem_no_radar(banco_temporario):
     pasta = banco_temporario / "csv"
-    resumo, meses, _ = gerador.gerar(pasta, "2026-09", 13, 1500, 42, Path("nao_existe.db"))
+    resumo, meses = gerador.gerar(pasta, "2026-09", 13, 1500, 42)
     assert len(resumo) == 13
 
     total_arqs, inseridos, msg, erros = database.carregar_criacoes_diarias_para_sqlite(str(pasta))
@@ -61,7 +61,7 @@ def test_cenarios_plantados_aparecem_no_radar(banco_temporario):
 
 def test_remover_apaga_somente_dados_de_teste(banco_temporario):
     pasta = banco_temporario / "csv"
-    gerador.gerar(pasta, "2026-09", 4, 300, 1, Path("nao_existe.db"))
+    gerador.gerar(pasta, "2026-09", 4, 300, 1)
     database.carregar_criacoes_diarias_para_sqlite(str(pasta))
     conn = database.get_db_connection()
     conn.execute("INSERT INTO criacoes_diarias (arquivo, id_assistencia, data, cpf, cidade, uf, servico) "

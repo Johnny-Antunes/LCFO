@@ -37,7 +37,7 @@ def _ingerir_teste(pasta: Path, linhas_por_mes=1500):
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
     import gerar_criacoes_teste as gerador
-    gerador.gerar(pasta, "2026-09", 13, linhas_por_mes, 42, Path("nao_existe.db"))
+    gerador.gerar(pasta, "2026-09", 13, linhas_por_mes, 42)
     database.carregar_criacoes_diarias_para_sqlite(str(pasta))
     database.cadastrar_cidade_risco("CAUCAIA", "CE", "teste", "teste")
     te._dados_mapa_radar_cached.cache_clear()

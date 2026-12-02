@@ -52,7 +52,7 @@ async def test_carrega_em_segundo_plano_com_o_banco_local(user: User) -> None:
 def dados_sinteticos(banco_temporario):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
     import gerar_criacoes_teste as gerador
-    gerador.gerar(banco_temporario / "csv", "2026-09", 13, 1500, 42, Path("nao_existe.db"))
+    gerador.gerar(banco_temporario / "csv", "2026-09", 13, 1500, 42)
     database.carregar_criacoes_diarias_para_sqlite(str(banco_temporario / "csv"))
     te._dados_mapa_radar_cached.cache_clear()
     dados = te.montar_dados_mapa_radar()

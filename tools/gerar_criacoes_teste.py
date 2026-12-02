@@ -7,6 +7,10 @@ colunas NRO_ASSISTENCIA, DATA_DO_EXPEDIENTE, TITULAR, ...) e são ingeridos
 pela tela normal de ingestão. Todos os nomes começam com TESTE_CRIACOES_,
 o que permite removê-los depois com --remover.
 
+Os dados são criados aqui (nomes com a marca FICTÍCIA); a geração NUNCA lê banco
+nenhum e não imprime identificadores de pessoas. Só --remover e
+--cadastrar-watchlist abrem o banco, para apagar ou gravar registros de teste.
+
 Cenários plantados no ÚLTIMO mês (o radar só avalia o mês mais recente):
   - Santo André/SP ........ Explosão de Volume Macro (quadrilha de CPFs/telefones/placas)
   - Santa Quitéria/CE ..... Anomalia em Serviços Pet
@@ -30,7 +34,6 @@ from __future__ import annotations
 
 import argparse
 import random
-import sqlite3
 import sys
 from datetime import date
 from pathlib import Path
@@ -136,7 +139,7 @@ class Quadrilha:
     """Conjunto pequeno de CPFs/telefones/placas que se repetem — vira célula no grafo."""
 
     def __init__(self, rng, uf, n_cpfs=3, n_tels=2, n_placas=3, extras_tel=(), extras_cpf=()):
-        self.titulares = [(cpf(rng), nome(rng)) for _ in range(n_cpfs)] + [(c, "TITULAR DA BLACKLIST") for c in extras_cpf]
+        self.titulares = [(cpf(rng), nome(rng)) for _ in range(n_cpfs)] + [(c, "TITULAR FICTÍCIO DA BLACKLIST") for c in extras_cpf]
         self.tels = [telefone(rng, uf) for _ in range(n_tels)] + list(extras_tel)
         self.placas = [placa(rng) for _ in range(n_placas)]
 
@@ -162,23 +165,13 @@ def dias_no_mes(ano, mes):
     return (prox - date(ano, mes, 1)).days
 
 
-def entidades_da_blacklist(caminho_banco: Path, limite=3):
-    """Telefones/CPFs mais frequentes da Blacklist (leitura apenas) — cruzam com as criações."""
-    if not caminho_banco.exists():
-        return [], []
-    try:
-        conn = sqlite3.connect(f"file:{caminho_banco}?mode=ro", uri=True)
-        tels = [r[0] for r in conn.execute(
-            "SELECT telefone FROM assistencias WHERE telefone != '' GROUP BY telefone ORDER BY COUNT(*) DESC LIMIT ?", (limite,))]
-        cpfs = [r[0] for r in conn.execute(
-            "SELECT cpf FROM assistencias WHERE cpf != '' GROUP BY cpf ORDER BY COUNT(*) DESC LIMIT ?", (limite,))]
-        conn.close()
-        return tels, cpfs
-    except sqlite3.Error:
-        return [], []
-
-
-def gerar(saida: Path, ate: str, n_meses: int, linhas_por_mes: int, semente: int, caminho_banco: Path):
+def gerar(saida: Path, ate: str, n_meses: int, linhas_por_mes: int, semente: int,
+          extras_tel=(), extras_cpf=()):
+    """
+    Gera os CSVs só com dados criados aqui; nunca lê banco nenhum. `extras_tel` e `extras_cpf`
+    (opcionais, fictícios) entram na quadrilha de Santo André — é assim que um banco de
+    demonstração faz as criações cruzarem com a sua blacklist fictícia.
+    """
     rng = random.Random(semente)
     for chave in CAPITAIS + list(GRAFIAS):
         assert chave in COORDENADAS_MUNICIPIOS, f"município ausente do IBGE: {chave}"
@@ -200,8 +193,7 @@ def gerar(saida: Path, ate: str, n_meses: int, linhas_por_mes: int, semente: int
     for k, b in brutos.items():
         pesos[k] = 0.55 * b / soma
 
-    tels_bl, cpfs_bl = entidades_da_blacklist(caminho_banco)
-    q_santo_andre = Quadrilha(rng, "SP", extras_tel=tels_bl[:1], extras_cpf=cpfs_bl[:1])
+    q_santo_andre = Quadrilha(rng, "SP", extras_tel=tuple(extras_tel), extras_cpf=tuple(extras_cpf))
     q_pet = Quadrilha(rng, "CE", n_cpfs=2, n_tels=2, n_placas=1)
     q_resid = Quadrilha(rng, "CE", n_cpfs=3, n_tels=3, n_placas=1)
     q_itapui = Quadrilha(rng, "SP", n_cpfs=4, n_tels=2, n_placas=4)
@@ -284,7 +276,7 @@ def gerar(saida: Path, ate: str, n_meses: int, linhas_por_mes: int, semente: int
                 f.write(";".join(str(x).replace(";", ",") for x in ln) + "\n")
         resumo.append((arq.name, len(linhas)))
 
-    return resumo, meses, (tels_bl[:1], cpfs_bl[:1])
+    return resumo, meses
 
 
 # ------------------------------------------------------------------ banco (opcional)
@@ -326,7 +318,7 @@ def main():
         remover_do_banco()
         return
 
-    resumo, meses, (tel_bl, cpf_bl) = gerar(a.saida, a.ate, a.meses, a.linhas_por_mes, a.semente, RAIZ / "banco_fraudes.db")
+    resumo, meses = gerar(a.saida, a.ate, a.meses, a.linhas_por_mes, a.semente)
     total = sum(n for _, n in resumo)
     print(f"Gerados {len(resumo)} arquivos ({total:,} linhas) em {a.saida}")
     for nome_arq, n in resumo:
@@ -338,9 +330,6 @@ def main():
     print("  JUAZEIRO DO NORTE/CE .. Salto em Serviços Residenciais")
     print("  ITAPUI/SP ............. Pico sem Histórico Prévio")
     print("  CAUCAIA/CE ............ Município em Watchlist" + ("" if a.cadastrar_watchlist else " (só com --cadastrar-watchlist)"))
-    if tel_bl or cpf_bl:
-        print(f"  Quadrilha de Santo André reutiliza entidades da Blacklist (tel {tel_bl}, cpf {cpf_bl})"
-              " -> aparece em 'Expansão com Criações' do caso correspondente.")
     if a.cadastrar_watchlist:
         cadastrar_watchlist()
     print("\nPróximo passo: ícone de banco (rail esquerdo) > Criações Diárias > Ingerir Criações Diárias.")
