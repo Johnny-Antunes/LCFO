@@ -9,7 +9,10 @@ o que permite removê-los depois com --remover.
 
 Os dados são criados aqui (nomes com a marca FICTÍCIA); a geração NUNCA lê banco
 nenhum e não imprime identificadores de pessoas. Só --remover e
---cadastrar-watchlist abrem o banco, para apagar ou gravar registros de teste.
+--cadastrar-watchlist abrem o banco, e só agem sobre registros com a marca FICTÍCIA:
+--remover apaga as linhas fictícias (as de outro titular ficam) e a watchlist de teste;
+--cadastrar-watchlist não altera um registro de Caucaia/CE que não seja fictício.
+As duas imprimem só contagens.
 
 Cenários plantados no ÚLTIMO mês (o radar só avalia o mês mais recente):
   - Santo André/SP ........ Explosão de Volume Macro (quadrilha de CPFs/telefones/placas)
@@ -44,7 +47,7 @@ sys.path.insert(0, str(RAIZ))
 from ibge_dados import COORDENADAS_MUNICIPIOS  # noqa: E402
 
 PREFIXO_ARQUIVO = "TESTE_CRIACOES_"
-MOTIVO_WATCHLIST_TESTE = "[TESTE] gerado por tools/gerar_criacoes_teste.py"
+MOTIVO_WATCHLIST_TESTE = "[TESTE FICTÍCIA] gerado por tools/gerar_criacoes_teste.py"
 
 CAPITAIS = [
     ("RIO BRANCO", "AC"), ("MACEIO", "AL"), ("MACAPA", "AP"), ("MANAUS", "AM"), ("SALVADOR", "BA"),
@@ -284,27 +287,45 @@ def gerar(saida: Path, ate: str, n_meses: int, linhas_por_mes: int, semente: int
 
 
 # ------------------------------------------------------------------ banco (opcional)
-def cadastrar_watchlist():
+def cadastrar_watchlist() -> bool:
+    """Cadastra Caucaia/CE como fictícia, sem nunca alterar um registro que não seja fictício."""
     import database
-    ok, msg = database.cadastrar_cidade_risco("CAUCAIA", "CE", MOTIVO_WATCHLIST_TESTE, "teste")
-    print(f"Watchlist: {msg}")
+    conn = database.get_db_connection()
+    try:
+        atual = conn.execute("SELECT motivo FROM cidades_risco WHERE cidade = 'CAUCAIA' AND uf = 'CE'").fetchone()
+    finally:
+        conn.close()
+    if atual and "FICT" not in (atual[0] or "").upper():
+        print("Watchlist: CAUCAIA/CE já tem um registro que não é fictício; nada foi alterado.")
+        return False
+    ok, _ = database.cadastrar_cidade_risco("CAUCAIA", "CE", MOTIVO_WATCHLIST_TESTE, "teste")
+    print("Watchlist: CAUCAIA/CE cadastrada como fictícia." if ok else "Watchlist: não foi possível cadastrar.")
+    return ok
 
 
-def remover_do_banco():
+def remover_do_banco() -> dict:
+    """Apaga só o que é fictício: linhas dos arquivos de teste com titular marcado FICTÍCIA e a watchlist de teste."""
     import database
     conn = database.get_db_connection()
     try:
         cur = conn.cursor()
-        cur.execute("DELETE FROM criacoes_diarias WHERE arquivo LIKE ?", (PREFIXO_ARQUIVO + "%",))
+        cur.execute("DELETE FROM criacoes_diarias WHERE arquivo LIKE ? AND titular LIKE '%FICT%'", (PREFIXO_ARQUIVO + "%",))
         n = cur.rowcount
-        cur.execute("DELETE FROM arquivos_processados WHERE tipo_base = 'CRIACAO' AND nome_arquivo LIKE ?", (PREFIXO_ARQUIVO + "%",))
+        mantidas = cur.execute("SELECT COUNT(*) FROM criacoes_diarias WHERE arquivo LIKE ?", (PREFIXO_ARQUIVO + "%",)).fetchone()[0]
+        cur.execute("""DELETE FROM arquivos_processados WHERE tipo_base = 'CRIACAO' AND nome_arquivo LIKE ?
+                       AND NOT EXISTS (SELECT 1 FROM criacoes_diarias c WHERE c.arquivo = arquivos_processados.nome_arquivo)""",
+                    (PREFIXO_ARQUIVO + "%",))
         cur.execute("DELETE FROM cidades_risco WHERE motivo = ?", (MOTIVO_WATCHLIST_TESTE,))
+        w = cur.rowcount
         database.invalidar_agregados_criacoes(cur)
         conn.commit()
     finally:
         conn.close()
-    print(f"Removidas {n:,} linhas de teste de criacoes_diarias (e o registro dos arquivos {PREFIXO_ARQUIVO}*).")
+    print(f"Removidas {n:,} linhas fictícias de criacoes_diarias e {w} registro(s) fictício(s) da watchlist.")
+    if mantidas:
+        print(f"Mantidas {mantidas:,} linhas dos arquivos {PREFIXO_ARQUIVO}* sem a marca FICTÍCIA (não são apagadas).")
     print("Reinicie o app para limpar os caches em memória.")
+    return {"removidas": n, "mantidas": mantidas, "watchlist": w}
 
 
 def main():
