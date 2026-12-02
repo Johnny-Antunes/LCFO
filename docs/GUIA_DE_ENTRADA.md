@@ -69,8 +69,10 @@ O que é legado está em `docs/CODIGO_LEGADO.md`.
 - **Conflito entre abas:** duas abas no mesmo sketch podem sobrescrever o trabalho uma da outra sem aviso.
 - **Cache do navegador:** os arquivos dos componentes podem ficar guardados por até uma hora; depois
   de atualizar arquivos, recarregue com Ctrl+F5.
-- **No PC do trabalho, o arquivo local do vis-network não executou** (causa não investigada); o
-  plano B pela CDN cobre isso enquanto houver internet.
+- **Arquivo local do vis-network:** em algumas máquinas, ele pode chegar alterado ao navegador, mesmo
+  íntegro no disco (provavelmente antivírus ou proxy). O grafo usa então a CDN fixada, se houver
+  internet, ou mostra o aviso. Para diagnosticar, abra o endereço do arquivo no navegador e compare com
+  o disco; ver `docs/ROADMAP.md`.
 - **Pendências da especificação Flowsint:** lista em `docs/ESTADO_ESPECIFICACAO.md`;
   o texto completo está em `docs/LCFO_especificacao_flowsint.pdf`.
 

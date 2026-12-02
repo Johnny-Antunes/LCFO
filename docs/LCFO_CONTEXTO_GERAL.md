@@ -122,7 +122,7 @@ territorial de anomalias (visão macro) e dissecação relacional e probatória 
 - `lib/MANIFESTO.json`: todo arquivo vendorizado, com versão, licença, origem e SHA-256.
 - `lib/LEIAME.md`: o que está em uso, o que é legado e como atualizar.
 - `tools/verificar_assets.py`: recalcula os hashes e imprime OK, DIVERGE ou AUSENTE (somente leitura,
-  offline). **Rodar nos dois PCs; DIVERGE = não sobrescrever o arquivo e enviar a saída ao responsável.**
+  offline). **Rodar em cada máquina que usa o app; DIVERGE = não sobrescrever o arquivo e enviar a saída ao responsável.**
 - `.gitattributes`: assets ativos marcados `-text` (bytes exatos; o repositório usa `core.autocrlf=true`).
 - **Plano B do grafo:** `componente_grafo/index.html` tenta primeiro o arquivo local
   `componente_grafo/vis-network.min.js`; se `vis` não ficar definido, carrega de forma síncrona a
@@ -165,8 +165,9 @@ territorial de anomalias (visão macro) e dissecação relacional e probatória 
 - **Centro de Comando:** bolhas de centroide do modo alerta removidas; destaque pelo contorno.
 - **Zero-CDN:** vis-network 9.1.9 vendorizado, Google Fonts removido, fallback de CDN removido do
   grafo e do HTML legado.
-- **Plano B do vis-network (dez/2026):** no PC do trabalho o arquivo local falhou ao executar; o grafo
-  voltou a aceitar a CDN fixada (mesma versão) como último recurso, com aviso explícito se ambos falharem.
+- **Plano B do vis-network (dez/2026):** em algumas máquinas, o arquivo local chega alterado ao
+  navegador, mesmo íntegro no disco (provavelmente antivírus ou proxy); o grafo voltou a aceitar a CDN
+  fixada (mesma versão) como último recurso, com aviso explícito se ambos falharem. Ver `docs/ROADMAP.md`.
 - **Referências externas incorporadas:** arestas paralelas em Bézier, LOD de rótulos, graus de
   confiança (contínua × tracejada), colar inteligente, fusão de nós e física off-thread (Web Worker).
 

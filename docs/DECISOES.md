@@ -8,7 +8,7 @@ discuta antes.
 | **NiceGUI** como interface (FastAPI só por baixo) | Tudo em Python, com estado por sessão e atualização parcial da tela por WebSocket. Substituiu a versão em Streamlit (`appv3.py`, hoje legado). |
 | **SQLite em WAL**, banco ao lado de `database.py` | Arquivo único, sem servidor para instalar na máquina corporativa. O WAL deixa a leitura correr durante as gravações longas, como a ingestão e os pivôs. |
 | **Canvas 2D em iframes** (`componente_mapa/`, `componente_grafo/`) | Desenho rápido de milhares de municípios e nós, isolado do restante da página. O Python só envia dados e recebe pedidos. |
-| **Zero-CDN**, com plano B só para o vis-network | A rede corporativa é restrita. Tudo é servido localmente; o vis-network tem a CDN fixada (mesma versão) como último recurso porque o arquivo local falhou no PC do trabalho. |
+| **Zero-CDN**, com plano B só para o vis-network | A rede corporativa é restrita. Tudo é servido localmente; o vis-network tem a CDN fixada (mesma versão) como último recurso porque, em algumas máquinas, o arquivo local chega alterado ao navegador mesmo íntegro no disco (provavelmente antivírus ou proxy). |
 | **Malha municipal própria** (IBGE) | Sem tiles nem geocodificador externo. O código IBGE de 7 dígitos é a âncora de cada município. |
 | **`lcfo_dominio/` sem NiceGUI** | As regras (tipos, sketch, fusão, pivôs, ingestão) ficam testáveis com pytest e reaproveitáveis. A interface só chama. |
 | **Ids `PREFIXO_valorCanônico`** (CPF_, TEL_, PLACA_…) | A identidade é o valor normalizado, nunca o rótulo. A normalização é travada por teste golden. |
