@@ -22,9 +22,10 @@ territorial de anomalias (visão macro) e dissecação relacional e probatória 
 - **Visualização:** Vanilla JS sobre Canvas 2D em iframes isolados: `componente_mapa/` (malha TopoJSON
   própria, `componente_mapa/data/brasil.topo.json`, gerada por `tools/gerar_malha.py` a partir das APIs
   do IBGE) e `componente_grafo/` (vis-network vendorizado, `componente_grafo/vis-network.min.js`).
-- **Zero-CDN:** a máquina corporativa não tem internet. O app não carrega nenhum recurso externo
-  (script, CSS, fonte, ícone, imagem, fetch); ícones e fontes vêm do próprio pacote NiceGUI. As
-  ferramentas de `tools/` podem usar internet; o app nunca. Ver seção 6.
+- **Zero-CDN:** o app não carrega nenhum recurso externo (script, CSS, fonte, ícone, imagem,
+  fetch); ícones e fontes vêm do próprio pacote NiceGUI. Única exceção: o grafo usa o arquivo local
+  do vis-network e, em último caso, a CDN fixada (cdnjs, vis-network 9.1.9, a mesma versão do local).
+  As ferramentas de `tools/` podem usar internet. Ver seção 6.
 - **Padrão visual:** fundo `#18181A`, bordas `#2B2B2F`, vidro `backdrop-blur-md bg-[#18181A]/90`,
   destaque `#FF7300`.
 - **Rolagem:** Centro de Comando e Mesa não têm rolagem de página (`h-screen overflow-hidden`).
@@ -117,9 +118,14 @@ territorial de anomalias (visão macro) e dissecação relacional e probatória 
 - `tools/verificar_assets.py`: recalcula os hashes e imprime OK, DIVERGE ou AUSENTE (somente leitura,
   offline). **Rodar nos dois PCs; DIVERGE = não sobrescrever o arquivo e enviar a saída ao responsável.**
 - `.gitattributes`: assets ativos marcados `-text` (bytes exatos; o repositório usa `core.autocrlf=true`).
+- **Plano B do grafo:** `componente_grafo/index.html` tenta primeiro o arquivo local
+  `componente_grafo/vis-network.min.js`; se `vis` não ficar definido, carrega de forma síncrona a
+  mesma versão fixada na cdnjs. O aviso `#aviso-vis-ausente` só aparece se os dois falharem e mostra
+  os dois endereços tentados. É a única URL externa aceita pelo guarda (lista `FALLBACK_PERMITIDO`).
 - Guardas na suíte: `tests/test_zero_cdn.py`, `tests/test_assets_vendorizados.py`,
   `tests/test_html_legado.py` e `tests/test_grafo_navegador.py` (abre o grafo num Chromium headless
-  bloqueando qualquer host externo; pula sem o Playwright de `requirements-dev.txt`).
+  sem internet; só aceita o plano B da CDN quando o arquivo local falha, simulando a resposta; pula sem
+  o Playwright de `requirements-dev.txt`).
 
 ---
 
@@ -152,6 +158,8 @@ territorial de anomalias (visão macro) e dissecação relacional e probatória 
 - **Centro de Comando:** bolhas de centroide do modo alerta removidas; destaque pelo contorno.
 - **Zero-CDN:** vis-network 9.1.9 vendorizado, Google Fonts removido, fallback de CDN removido do
   grafo e do HTML legado.
+- **Plano B do vis-network (dez/2026):** no PC do trabalho o arquivo local falhou ao executar; o grafo
+  voltou a aceitar a CDN fixada (mesma versão) como último recurso, com aviso explícito se ambos falharem.
 - **Referências externas incorporadas:** arestas paralelas em Bézier, LOD de rótulos, graus de
   confiança (contínua × tracejada), colar inteligente, fusão de nós e física off-thread (Web Worker).
 

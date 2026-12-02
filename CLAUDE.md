@@ -5,8 +5,9 @@ Histórico completo e invariantes: `docs/LCFO_CONTEXTO_GERAL.md`.
 
 ## Regras de ouro
 1. **Zero-CDN:** o app não carrega nada de fora (script, CSS, fonte, ícone, imagem, fetch). Todo arquivo
-   de terceiros é servido localmente e consta em `lib/MANIFESTO.json`. Ferramentas de `tools/` podem usar
-   internet; o app nunca. Guarda: `tests/test_zero_cdn.py`.
+   de terceiros é servido localmente e consta em `lib/MANIFESTO.json`. Única exceção: o grafo usa o
+   arquivo local e, em último caso, a CDN fixada do vis-network 9.1.9 (cdnjs, mesma versão do local).
+   Ferramentas de `tools/` podem usar internet. Guarda: `tests/test_zero_cdn.py` (lista explícita).
 2. **Caminhos:** NÃO mova `database.py` nem reestruture pastas sem autorização (o banco é resolvido a
    partir dele; a variável de ambiente LCFO_DB_PATH só é usada pelos testes).
 3. **Padrão visual:** fundo `#18181A`, bordas `#2B2B2F`, vidro `backdrop-blur-md bg-[#18181A]/90`,
