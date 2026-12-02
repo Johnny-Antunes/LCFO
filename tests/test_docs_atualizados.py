@@ -1,6 +1,7 @@
 """
-Anti-deriva da documentação: todo caminho citado em CLAUDE.md e docs/LCFO_CONTEXTO_GERAL.md
-(entre crases, ou como argumento depois de "python ") precisa existir no repositório.
+Anti-deriva da documentação: todo caminho citado nos documentos do projeto (entre crases, ou como
+argumento depois de "python ") precisa existir no repositório, a partir da raiz ou da pasta do
+próprio documento (o README_ARQUITETURA.md de lcfo_ui/ cita "pagina.py", por exemplo).
 
 Conta como caminho um trecho sem espaços feito só de letras, dígitos, "_", "-", "." e "/" que
 tenha "/" ou termine numa extensão conhecida. Ficam de fora curingas (*.db), marcadores
@@ -15,7 +16,11 @@ from pathlib import Path
 import pytest
 
 RAIZ = Path(__file__).resolve().parent.parent
-DOCUMENTOS = ["CLAUDE.md", "docs/LCFO_CONTEXTO_GERAL.md"]
+DOCUMENTOS = [
+    "CLAUDE.md", "README.md",
+    "docs/LCFO_CONTEXTO_GERAL.md", "docs/GUIA_DE_ENTRADA.md", "docs/DECISOES.md", "docs/CODIGO_LEGADO.md",
+    "lcfo_ui/README_ARQUITETURA.md", "lib/LEIAME.md",
+]
 EXTENSOES = {"py", "js", "json", "md", "html", "css", "txt", "toml", "ini", "cfg", "yml", "yaml"}
 _CANDIDATO = re.compile(r"^[\w.\-/]+$")
 
@@ -48,7 +53,9 @@ def test_caminhos_citados_existem(documento):
     texto = (RAIZ / documento).read_text(encoding="utf-8")
     citados = caminhos_citados(texto)
     assert citados, f"{documento}: nenhum caminho reconhecido (o extrator quebrou?)"
-    faltando = sorted(c for c in citados if not (RAIZ / c.rstrip("/")).exists())
+    pasta_doc = (RAIZ / documento).parent
+    faltando = sorted(c for c in citados
+                      if not ((RAIZ / c.rstrip("/")).exists() or (pasta_doc / c.rstrip("/")).exists()))
     assert not faltando, f"{documento} cita caminhos inexistentes: {faltando}"
 
 
