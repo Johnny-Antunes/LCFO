@@ -1,20 +1,36 @@
 # LCFO — Forensic Intelligence Cockpit
 
 Ferramenta interna de inteligência forense para analistas de fraude em seguros e assistências 24h.
-Ela reúne duas visões:
 
-- **Centro de Comando:** mapa do Brasil com o radar de anomalias por município (volume acima da
-  média histórica), para decidir onde investigar.
-- **Mesa do Caso:** grafo de vínculos entre titulares, telefones, placas e outras entidades, com
-  mapa do caso, linha do tempo e pareceres, para montar e documentar a investigação.
+> **Uso interno.** Não redistribuir. O banco, os backups e as planilhas contêm dados pessoais (CPF,
+> telefone, placa) e nunca devem ir para o Git nem ser compartilhados (LGPD).
 
-Roda num computador corporativo, sem servidor externo. A internet só é usada como plano B, se o
-arquivo local de uma biblioteca do grafo falhar.
+## O que o LCFO faz hoje
+
+- **Centro de Comando:** mapa do Brasil com o radar de anomalias por município (volume acima da média
+  histórica). Clicar num município abre o funil da praça, com triagem por modalidade antes de autuar.
+  O mapa pode ser baixado em PNG.
+- **Mesa do Caso:** grafo de vínculos e mapa do caso. No grafo: incluir entidades na hora, criar
+  vínculos à mão, fundir duplicatas, expandir a rede por pivôs e remover com lixeira e restauração.
+- **Casos e pareceres:** pareceres técnicos com menções clicáveis a entidades e municípios.
+- **Base Mestra** (entidades monitoradas) e **Watchlist** (municípios de alto risco).
+- **Ingestão** de planilhas com prévia antes de gravar, e **Configurações** para tipos de entidade
+  customizados.
+- **Busca global** com Ctrl+J.
+
+Alguns itens da especificação ainda estão parciais; a lista fica no `CLAUDE.md`.
+
+## Requisitos
+
+- Windows e Python 3.12 ou mais novo.
+- Pacotes: `requirements.txt` (app) e, para os testes, `requirements-dev.txt`.
+- Funciona sem internet. A única exceção é o grafo, que usa a internet como plano B se o arquivo
+  local da sua biblioteca falhar.
 
 ## Como rodar
 
-1. Python 3.12 ou mais novo, com os pacotes listados em `docs/GUIA_DE_ENTRADA.md`.
-2. Na pasta do projeto: `python app_nicegui.py`.
+1. `python -m pip install -r requirements.txt`
+2. Na pasta do projeto: `python app_nicegui.py`
 3. Abra no navegador o endereço que aparecer no terminal.
 
 ## Banco e backups
@@ -22,7 +38,6 @@ arquivo local de uma biblioteca do grafo falhar.
 - O banco é um arquivo SQLite chamado banco_fraudes.db, na mesma pasta do `database.py`.
 - Cópias de segurança automáticas (antes de migrações e correções) ficam na pasta backups/, ao lado
   do banco.
-- Banco, backups, planilhas e logs **nunca** vão para o Git: contêm dados pessoais.
 
 ## Pastas principais
 
@@ -33,12 +48,54 @@ arquivo local de uma biblioteca do grafo falhar.
 | `componente_grafo/` | O grafo, que roda no navegador |
 | `componente_mapa/` | O mapa territorial, que roda no navegador |
 | `tools/` | Ferramentas de apoio rodadas à mão |
-| `tests/` | Testes automáticos (`python -m pytest`) |
+| `tests/` | Testes automáticos |
 | `docs/` | Documentação |
+
+## Glossário
+
+| Termo | Significado |
+|---|---|
+| Praça | Município |
+| Blacklist | Base oficial de CPF, telefone e placa suspeitos |
+| Criações diárias | Planilha diária de novas assistências |
+| Cluster | Grupo de entidades ligadas entre si |
+| Autuar | Abrir um caso a partir de um alerta |
+| Sketch | O grafo de trabalho dentro de um caso |
+| Pivô | Expansão da rede a partir de uma entidade; cada execução fica registrada e pode ser desfeita |
+| Fusão | Junção de duas entidades duplicadas, sempre por decisão do analista |
+| Isolar | Esconder do sketch uma entidade oficial, sem apagá-la |
+| Lixeira | Onde fica o que foi removido do sketch, com motivo; pode ser restaurado |
+| Hub | Entidade ligada a muitas outras; não é expandida por padrão |
+| Parecer | Texto técnico do caso |
+
+## Limitações conhecidas
+
+- Um usuário por vez: multiusuário está fora do escopo.
+- Duas abas abertas no mesmo sketch podem sobrescrever o trabalho uma da outra sem aviso.
+- Registros sem código IBGE do município não aparecem no mapa.
+- Planilhas muito grandes são lidas inteiras na memória durante a ingestão.
+
+## Perguntas frequentes
+
+- **O app abriu vazio.** Falta o banco: peça uma cópia ao dono do projeto e coloque-a ao lado do
+  `database.py`.
+- **O grafo mostra o aviso "vis-network não encontrado".** Recarregue com Ctrl+F5. Se continuar,
+  confira o arquivo `componente_grafo/vis-network.min.js` (tamanho e hash em `lib/MANIFESTO.json`)
+  e se há internet para o plano B.
+- **Onde estão os backups?** Na pasta backups/, ao lado do banco.
+- **Como atualizar uma máquina sem Git?** Veja a seção "PC do trabalho" do `CLAUDE.md`.
+
+## Como contribuir
+
+- Trabalhe numa branch própria, com um commit por assunto.
+- Antes de pedir revisão, rode `python -m pytest`. Para a suíte completa é preciso uma cópia do banco;
+  sem ela, os testes que dependem de dados são pulados.
+- O que entra na main é revisado pelo dono do projeto.
+- Nunca commite banco, planilha, backup ou log.
 
 ## Documentos
 
-- `docs/GUIA_DE_ENTRADA.md`: preparar o ambiente, mapa das pastas e regras que não podem ser quebradas.
+- `docs/GUIA_DE_ENTRADA.md`: ambiente, mapa das pastas, regras que não podem ser quebradas e atalhos.
 - `docs/LCFO_CONTEXTO_GERAL.md`: arquitetura, invariantes e histórico.
 - `docs/DECISOES.md`: decisões de arquitetura e seus motivos.
 - `docs/CODIGO_LEGADO.md`: o que é legado e se pode ser removido.
