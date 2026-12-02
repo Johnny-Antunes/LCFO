@@ -7,6 +7,12 @@ rode a suíte completa.
 "Importado pelo app" significa alcançável pelos imports a partir de `app_nicegui.py`. Funções sem uso
 *dentro* de módulos ativos não foram inventariadas.
 
+**Regra enquanto não houver limpeza:** legado não se edita nem se importa a partir do código ativo.
+Itens: `appv3.py`, `grafo_component.py`, `lib/vis-9.1.2/`, `lib/tom-select/`, `lib/bindings/`, as
+funções `gerar_html_grafo` e `obter_vis_js_local` de `graph_engine.py` e o HTML gerado
+grafo_relacionamento_forense.html (ignorado pelo git). appv2.py aparece no histórico do projeto, mas
+não existe neste repositório.
+
 ## Resumo
 
 | Arquivo | O que fazia | O app importa? | Teste que cobre | Seguro remover? |
