@@ -11,7 +11,10 @@ O que vem pela frente está em `docs/ROADMAP.md`.
 - **Pacotes de teste:** `python -m pip install -r requirements-dev.txt` (pytest, pytest-asyncio e
   Playwright). Para o teste de navegador, depois: `python -m playwright install chromium`. Sem o
   Chromium, `tests/test_grafo_navegador.py` é pulado.
-- **Rodar o app:** `python app_nicegui.py` e abrir o endereço que aparecer no terminal.
+- **Rodar o app:** `python app_nicegui.py`. Ele sobe na porta 8501 e abre o navegador sozinho (se não
+  abrir, acesse http://localhost:8501); Ctrl+C no terminal o encerra. Passo a passo no `README.md`.
+- **Console do Windows (cp1252):** símbolos como ✓ quebram a saída de scripts Python. Antes de rodar,
+  `$env:PYTHONIOENCODING = "utf-8"` evita o problema.
 - **Banco:** use o banco de demonstração, com dados 100% fictícios: `python tools/gerar_banco_demo.py`
   grava o arquivo na pasta demo/ (ignorada pelo Git). Para o app, aponte a variável LCFO_DB_PATH para
   ele (PowerShell: `$env:LCFO_DB_PATH = "demo\banco_demo.db"`). O banco real (banco_fraudes.db, ao lado
