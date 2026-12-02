@@ -4,8 +4,10 @@ Menções clicáveis nos pareceres (lcfo_dominio/mencoes.py + lcfo_ui/mencoes_ui
 
 from __future__ import annotations
 
+import asyncio
 import json
 import sqlite3
+import time
 
 import pytest
 from nicegui import events, ui
@@ -61,20 +63,30 @@ def _enviar_mencao(user: User, dados: dict) -> None:
                                                                         args={"detail": json.dumps(dados)}))
 
 
+async def _esperar_ate(condicao, limite: float = 10.0) -> bool:
+    """Espera a condição valer (checando a cada 50 ms), até o limite em segundos."""
+    fim = time.monotonic() + limite
+    while time.monotonic() < fim:
+        if condicao():
+            return True
+        await asyncio.sleep(0.05)
+    return bool(condicao())
+
+
 @pytest.mark.skipif(not DADOS.cluster_info, reason="banco sem dados ingeridos")
 async def test_clique_em_mencao_foca_o_no_ou_abre_o_municipio(user: User, monkeypatch) -> None:
     from tests.test_fumaca import _abrir_primeira_mesa
-    from tests.test_sketch_interacao import _ctx_da_sessao, _esperar
+    from tests.test_sketch_interacao import _ctx_da_sessao
     enviadas = []
     monkeypatch.setattr(GrafoBidirecionalNiceGUI, "enviar_mensagem", lambda self, m: enviadas.append(m))
     await _abrir_primeira_mesa(user)
     ctx = _ctx_da_sessao(user)
     no = DADOS.cluster_info[0]["nodes"][0]
     _enviar_mencao(user, {"acao": "abrir", "ref": no})
-    await _esperar()
-    assert enviadas[-1] == {"type": "lcfo:focar", "id": no} and ctx.st.entidade_foco == no      # foco leve, sem payload
+    assert await _esperar_ate(lambda: enviadas and enviadas[-1] == {"type": "lcfo:focar", "id": no}
+                              and ctx.st.entidade_foco == no), enviadas[-1:]                   # foco leve, sem payload
     _enviar_mencao(user, {"acao": "abrir", "ref": "PLACA_QQQ0Q00"})
     await user.should_see("Fora do acervo do dossiê", retries=20)
     _enviar_mencao(user, {"acao": "abrir", "ref": "MUN_3548708"})
-    await _esperar()
-    assert ctx.st.tela_ativa == "Centro de Comando" and ctx.st.radar_mun == "3548708" and ctx.st.radar_uf == "SP"
+    assert await _esperar_ate(lambda: ctx.st.tela_ativa == "Centro de Comando" and ctx.st.radar_mun == "3548708"
+                              and ctx.st.radar_uf == "SP"), (ctx.st.tela_ativa, ctx.st.radar_mun, ctx.st.radar_uf)
