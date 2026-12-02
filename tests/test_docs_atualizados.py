@@ -69,3 +69,11 @@ def test_extrator_reconhece_e_ignora_o_que_deve():
 
 def test_caminho_inexistente_e_pego():
     assert "nao_existe/arquivo.py" in caminhos_citados("veja `nao_existe/arquivo.py`")
+
+
+@pytest.mark.parametrize("documento", DOCUMENTOS)
+def test_sem_caracteres_de_controle(documento):
+    """Um "\\b" ou "\\a" mal escapado vira caractere invisível e some do caminho (ex.: demo\\banco_demo.db)."""
+    texto = (RAIZ / documento).read_text(encoding="utf-8")
+    ruins = sorted({hex(ord(c)) for c in texto if ord(c) < 32 and c not in "\n\r\t"})
+    assert not ruins, f"{documento} tem caracteres de controle: {ruins}"
