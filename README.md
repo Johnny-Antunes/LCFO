@@ -141,6 +141,8 @@ Comandos para o PowerShell, na pasta do projeto. Em máquinas já configuradas, 
 - `docs/GUIA_DE_ENTRADA.md`: ambiente, mapa das pastas, regras que não podem ser quebradas e atalhos.
 - `docs/LCFO_CONTEXTO_GERAL.md`: arquitetura, invariantes e histórico.
 - `docs/DECISOES.md`: decisões de arquitetura e seus motivos.
+- `docs/REGRAS_DE_RISCO.md`: como o app calcula alertas, scores e sinais de risco, e como calibrar.
+- `docs/MODALIDADES_E_SERVICOS.md`: como o serviço vira modalidade (auto/guincho, pet, residencial).
 - `docs/CODIGO_LEGADO.md`: o que é legado e se pode ser removido.
 - `docs/LCFO_especificacao_flowsint.pdf`: especificação dos 13 itens inspirados no Flowsint.
 - `lcfo_ui/README_ARQUITETURA.md`: onde fica cada parte da interface.
