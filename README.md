@@ -35,7 +35,14 @@ Alguns itens da especificação ainda estão parciais; a lista fica em `docs/EST
 
 ## Banco e backups
 
-- O banco é um arquivo SQLite chamado banco_fraudes.db, na mesma pasta do `database.py`.
+- O banco real é um arquivo SQLite chamado banco_fraudes.db, na mesma pasta do `database.py`. Ele tem
+  dados pessoais e fica só nas máquinas autorizadas; não é entregue a quem chega ao projeto.
+- **Para desenvolver, use o banco de demonstração**, com dados 100% fictícios:
+  `python tools/gerar_banco_demo.py` grava o arquivo na pasta demo/ (ignorada pelo Git).
+  - Para abrir o app com ele (PowerShell): `$env:LCFO_DB_PATH = "demoanco_demo.db"` e depois
+    `python app_nicegui.py`.
+  - Para os testes: `$env:LCFO_DEMO = "1"` e depois `python -m pytest`.
+- Sem banco nenhum, o app cria um banco vazio (banco_fraudes.db) na primeira execução e abre sem dados.
 - Cópias de segurança automáticas (antes de migrações e correções) ficam na pasta backups/, ao lado
   do banco.
 
@@ -77,8 +84,9 @@ Alguns itens da especificação ainda estão parciais; a lista fica em `docs/EST
 
 ## Perguntas frequentes
 
-- **O app abriu vazio.** Falta o banco: peça uma cópia ao dono do projeto e coloque-a ao lado do
-  `database.py`.
+- **O app abriu vazio.** Sem banco, o app cria um banco vazio na primeira execução. Gere o banco de
+  demonstração (`python tools/gerar_banco_demo.py`) e abra o app com a variável LCFO_DB_PATH apontando
+  para ele (veja "Banco e backups").
 - **O grafo mostra o aviso "vis-network não encontrado".** Recarregue com Ctrl+F5. Se continuar,
   confira o arquivo `componente_grafo/vis-network.min.js` (tamanho e hash em `lib/MANIFESTO.json`)
   e se há internet para o plano B.
@@ -88,8 +96,9 @@ Alguns itens da especificação ainda estão parciais; a lista fica em `docs/EST
 ## Como contribuir
 
 - Trabalhe numa branch própria, com um commit por assunto.
-- Antes de pedir revisão, rode `python -m pytest`. Para a suíte completa é preciso uma cópia do banco;
-  sem ela, os testes que dependem de dados são pulados.
+- Antes de pedir revisão, rode a suíte com o banco de demonstração (`$env:LCFO_DEMO = "1"` e depois
+  `python -m pytest`). Sem banco, os testes que dependem de dados são pulados, inclusive o teste de
+  fumaça inteiro, e a interface fica sem conferência.
 - O que entra na main é revisado pelo dono do projeto.
 - Nunca commite banco, planilha, backup ou log.
 

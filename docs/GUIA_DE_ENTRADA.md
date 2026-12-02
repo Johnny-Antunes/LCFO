@@ -12,11 +12,15 @@ O que vem pela frente está em `docs/ROADMAP.md`.
   Playwright). Para o teste de navegador, depois: `python -m playwright install chromium`. Sem o
   Chromium, `tests/test_grafo_navegador.py` é pulado.
 - **Rodar o app:** `python app_nicegui.py` e abrir o endereço que aparecer no terminal.
-- **Banco:** banco_fraudes.db, na mesma pasta do `database.py`. Não está no Git: peça uma cópia.
-  Sem ele o app abre vazio.
+- **Banco:** use o banco de demonstração, com dados 100% fictícios: `python tools/gerar_banco_demo.py`
+  grava o arquivo na pasta demo/ (ignorada pelo Git). Para o app, aponte a variável LCFO_DB_PATH para
+  ele (PowerShell: `$env:LCFO_DB_PATH = "demoanco_demo.db"`). O banco real (banco_fraudes.db, ao lado
+  do `database.py`) tem dados pessoais e fica só nas máquinas autorizadas. Sem banco nenhum, o app cria
+  um banco vazio na primeira execução.
 - **Testes:** `python -m pytest` roda a suíte completa (leva alguns minutos). Durante o trabalho,
-  `python -m pytest tests/test_<nome>.py -x -q`. Os testes copiam o banco para uma pasta temporária
-  (`tests/conftest.py`); sem banco, os que dependem de dados são pulados.
+  `python -m pytest tests/test_<nome>.py -x -q`. Os testes trabalham numa cópia do banco, numa pasta
+  temporária (`tests/conftest.py`). Com `$env:LCFO_DEMO = "1"`, a cópia vem do banco de demonstração;
+  sem banco, os testes que dependem de dados são pulados, **inclusive o teste de fumaça inteiro**.
 
 ## 2. Mapa das pastas
 
@@ -28,7 +32,7 @@ O que vem pela frente está em `docs/ROADMAP.md`.
 | `componente_mapa/` | Navegador | O mapa territorial em Canvas 2D dentro de um iframe, com a malha do IBGE. |
 | `database.py` | Dados | Conexão SQLite, ingestão das planilhas, consultas e correção de datas. |
 | `graph_engine.py`, `anomalias_engine.py`, `territorio_engine.py`, `correlation_engine.py`, `enrich_engine.py`, `exif_engine.py`, `utils.py` | Motores | Cálculo de redes, radar de anomalias, mapa, correlações e saneamento. |
-| `tools/` | Apoio | Ferramentas rodadas à mão (verificar assets, gerar malha, gerar massa de teste). |
+| `tools/` | Apoio | Ferramentas rodadas à mão: `tools/gerar_banco_demo.py` (banco de demonstração fictício), verificar assets, gerar malha, gerar criações de teste. |
 | `lib/` | Terceiros | Manifesto dos arquivos vendorizados e bibliotecas legadas. |
 | `tests/` | Testes | pytest, mais um teste de navegador com Playwright. |
 
