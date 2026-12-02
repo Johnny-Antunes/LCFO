@@ -1,6 +1,7 @@
 # Guia de entrada
 
 Para quem vai assumir o LCFO. Leia este guia, depois `docs/DECISOES.md` e `docs/LCFO_CONTEXTO_GERAL.md`.
+O que vem pela frente está em `docs/ROADMAP.md`.
 
 ## 1. Ambiente
 

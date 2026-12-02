@@ -103,4 +103,5 @@ Alguns itens da especificação ainda estão parciais; a lista fica em `docs/EST
 - `lcfo_ui/README_ARQUITETURA.md`: onde fica cada parte da interface.
 - `lib/LEIAME.md`: arquivos de terceiros guardados no projeto.
 - `docs/ESTADO_ESPECIFICACAO.md`: o que da especificação está feito, parcial ou pendente.
+- `docs/ROADMAP.md`: próximos passos, decisões em aberto e ideias.
 - `CLAUDE.md`: instruções para o Claude Code.
