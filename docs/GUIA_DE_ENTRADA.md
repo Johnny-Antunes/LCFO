@@ -96,7 +96,16 @@ O que é legado está em `docs/CODIGO_LEGADO.md`.
 
 ## 6. Tags locais
 
-`trabalho` marca o último ponto copiado para o PC do trabalho; `antes-da-limpeza` é o ponto de
-retorno antes de remover o legado. Ficam só nesta máquina: nunca enviar tags ao GitHub. Para comparar:
-`git diff --stat antes-da-limpeza HEAD`; para ver um arquivo antigo:
-`git show antes-da-limpeza:<caminho>`.
+As tags do projeto ficam só na máquina do dono do projeto: **quem clona do GitHub não as recebe**
+(`git tag -l` mostra as que você tem). A tag `trabalho` nunca vai ao GitHub; as demais só se o dono
+pedir.
+
+| Tag | Marca | Commit (mensagem) |
+|---|---|---|
+| `trabalho` | Último ponto copiado para uma máquina atualizada sem Git | Muda a cada cópia |
+| `antes-da-limpeza` | Ponto de retorno antes de remover o código legado | "testes: anti-deriva cobre todos os documentos do projeto" |
+| `pre-zero-cdn` | Estado antes da mudança Zero-CDN (vis-network vendorizado, fontes e CDNs removidas) | "Item 13 completo: tipos customizados com estados, versão, checksum e JSON" |
+
+Com a tag: `git diff --stat antes-da-limpeza HEAD` compara, e `git show antes-da-limpeza:<caminho>`
+mostra um arquivo antigo. Sem a tag, ache o commit pela mensagem e use o código dele no lugar do nome:
+`git log --oneline --grep "anti-deriva cobre todos"`.
