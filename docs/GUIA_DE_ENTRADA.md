@@ -35,7 +35,7 @@ O que vem pela frente está em `docs/ROADMAP.md`.
 | `componente_mapa/` | Navegador | O mapa territorial em Canvas 2D dentro de um iframe, com a malha do IBGE. |
 | `database.py` | Dados | Conexão SQLite, ingestão das planilhas, consultas e correção de datas. |
 | `graph_engine.py`, `anomalias_engine.py`, `territorio_engine.py`, `correlation_engine.py`, `enrich_engine.py`, `exif_engine.py`, `utils.py` | Motores | Cálculo de redes, radar de anomalias, mapa, correlações e saneamento. |
-| `tools/` | Apoio | Ferramentas rodadas à mão: `tools/gerar_banco_demo.py` (banco de demonstração fictício), verificar assets, gerar malha, gerar criações de teste. |
+| `tools/` | Apoio | Ferramentas rodadas à mão: `tools/gerar_banco_demo.py` (banco de demonstração fictício), `tools/listar_servicos.py` (nomes de serviço com contagem e modalidade, só leitura), verificar assets, gerar malha, gerar criações de teste. |
 | `lib/` | Terceiros | Manifesto dos arquivos vendorizados e bibliotecas legadas. |
 | `tests/` | Testes | pytest, mais um teste de navegador com Playwright. |
 
@@ -112,3 +112,17 @@ pedir.
 Com a tag: `git diff --stat antes-da-limpeza HEAD` compara, e `git show antes-da-limpeza:<caminho>`
 mostra um arquivo antigo. Sem a tag, ache o commit pela mensagem e use o código dele no lugar do nome:
 `git log --oneline --grep "anti-deriva cobre todos"`.
+
+## 7. O que o app não vê
+
+O app mostra o que está nas planilhas de assistência. O parecer de um caso consolida a análise do
+analista, que também usa fontes fora do app e que não estão nas planilhas: documentos como notas
+fiscais e recibos, metadados de fotos, escuta de ligações e registros de comunicação do sistema
+interno da empresa.
+
+- Em casos de **reembolso**, o analista avalia esses documentos e as ligações.
+- Em serviços que **seguem normalmente**, as ligações ajudam a entender o padrão de comportamento.
+
+Por isso um alerta ou um score alto no app não fecha um caso sozinho, e um caso pode ser confirmado com
+base em evidências que o app não registra. As regras de risco que o app calcula estão em
+`docs/REGRAS_DE_RISCO.md`.
