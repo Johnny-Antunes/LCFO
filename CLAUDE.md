@@ -48,6 +48,7 @@ commits ou mensagens); a tag `trabalho` sem confirmação do usuário.
 - Centro de Comando: Canvas ao fundo com painéis de vidro retráteis. Mesa do Caso: splitter em tela cheia com
   grafo e mapa do caso. Antes de editar qualquer um, leia "4. Telas principais" em `docs/LCFO_CONTEXTO_GERAL.md`.
 - Antes de planejar trabalho novo, leia `docs/ESTADO_ESPECIFICACAO.md`.
+- Antes de propor trabalho novo, leia `docs/ROADMAP.md`.
 
 ## PC do trabalho (sem Git nem ZIP; cópia arquivo a arquivo)
 A tag local `trabalho` marca o último ponto copiado (`git diff --name-status trabalho HEAD`). Baixar pelo
