@@ -10,7 +10,7 @@ Esforço: P até 2 dias, M até 1 semana, G mais de 1 semana.
 
 | # | Passo | Motivo | Esforço | Risco |
 |---|---|---|---|---|
-| 1 | Tirar os caminhos de rede do `database.py` para um arquivo de configuração local, fora do Git, com o valor atual como padrão | Os endereços das pastas de rede da empresa estão escritos no código versionado. Deve ser feito antes de dar a qualquer outra pessoa acesso ou um ZIP do código | P | Baixo (o arquivo não sai do lugar, só é editado) |
+| 1 | Tirar os caminhos de rede do `database.py`: no código, só um padrão neutro (pasta local ou vazio); os caminhos reais ficam só num arquivo de configuração local, fora do Git (coberto pelo `.gitignore`), criado uma vez em cada máquina que precisar deles; um arquivo de exemplo, sem valores reais, fica versionado | Os endereços das pastas de rede da empresa estão escritos no código versionado. Deve ser feito antes de dar a qualquer outra pessoa acesso ou um ZIP do código | P | Baixo. Sem o arquivo de configuração, o app usa o padrão neutro e as pastas de rede não são encontradas |
 | 2 | Filtro de tipos da Base Mestra lido do registro de tipos (`lcfo_ui/telas/base_mestra.py`) | A lista está fixa no código; tipos novos e customizados não aparecem, contra o critério do item 1 da especificação | P | Baixo |
 | 3 | Guarda Zero-CDN cobrindo também os motores da raiz (`database.py`, `utils.py` e os demais) | Hoje o teste não confere esses arquivos; nenhum tem endereço de internet, e o teste garante que continue assim | P | Baixo (só teste) |
 | 4 | Validar na base real da empresa: teste golden, migração dos sketches e `tools/verificar_servico.py` | Tudo foi testado só na base local; a base da empresa tem dados que a local não tem | P | Baixo (leitura e cópia de segurança) |
