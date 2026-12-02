@@ -10,15 +10,27 @@ Esforço: P até 2 dias, M até 1 semana, G mais de 1 semana.
 
 | # | Passo | Motivo | Esforço | Risco |
 |---|---|---|---|---|
-| 1 | Validar na base real da empresa: teste golden, migração dos sketches e `tools/verificar_servico.py` | Tudo foi testado só na base local; a base da empresa tem dados que a local não tem | P | Baixo (leitura e cópia de segurança) |
-| 2 | Testes no navegador dos itens 2, 3, 8 e 12 (quick-add, vínculo manual, posições, filtros) | Hoje só a carga do grafo é testada no navegador; o resto depende de conferência manual | M | Baixo (só testes) |
-| 3 | Limpeza do código legado, conforme `docs/CODIGO_LEGADO.md` | Menos código morto para manter e um script (`gerar_rede.py`) que contraria o Zero-CDN | P | Baixo, com a tag `antes-da-limpeza` como ponto de retorno |
-| 4 | Aviso de conflito entre duas abas no mesmo sketch | Hoje uma aba pode sobrescrever o trabalho da outra sem aviso | M | Médio (mexe em todas as gravações do sketch) |
-| 5 | "Criar sketch da seleção" e "criar sketch com o que está visível" | Ganho direto para o analista: recortar uma célula num caso novo; fecha o item 12 | M | Baixo |
-| 6 | Ingestão de planilhas grandes em partes | Hoje a planilha é lida inteira na memória; só vale se os arquivos forem realmente grandes | M | Médio (mexe na leitura, onde já houve o bug de datas) |
-| 7 | Layout "força" no grafo | Completa o item 8; árvore e leque já atendem | G | Médio |
-| 8 | Dividir `componente_grafo/index.html` em partes | Arquivo grande e difícil de mudar com segurança. Só depois do passo 2 | G | Alto (regressões no grafo) |
-| 9 | Medir as metas de desempenho da especificação | Só parte das metas tem teste (por exemplo, carregar as entidades do sketch) | M | Baixo (só testes) |
+| 1 | Tirar os caminhos de rede do `database.py` para um arquivo de configuração local, fora do Git, com o valor atual como padrão | Os endereços das pastas de rede da empresa estão escritos no código versionado. Deve ser feito antes de dar a qualquer outra pessoa acesso ou um ZIP do código | P | Baixo (o arquivo não sai do lugar, só é editado) |
+| 2 | Filtro de tipos da Base Mestra lido do registro de tipos (`lcfo_ui/telas/base_mestra.py`) | A lista está fixa no código; tipos novos e customizados não aparecem, contra o critério do item 1 da especificação | P | Baixo |
+| 3 | Guarda Zero-CDN cobrindo também os motores da raiz (`database.py`, `utils.py` e os demais) | Hoje o teste não confere esses arquivos; nenhum tem endereço de internet, e o teste garante que continue assim | P | Baixo (só teste) |
+| 4 | Validar na base real da empresa: teste golden, migração dos sketches e `tools/verificar_servico.py` | Tudo foi testado só na base local; a base da empresa tem dados que a local não tem | P | Baixo (leitura e cópia de segurança) |
+| 5 | Aposentar a tabela antiga de posições (`caso_layout_posicoes`), depois de migrar o que restar nela | O grafo já grava só em `sketch_posicoes`, mas ainda lê a antiga como reserva, e as funções antigas escondem erros. Depende do passo 4 | P | Médio |
+| 6 | Tirar a coluna antiga `nos_extras_json` e as funções sem uso `salvar_nos_extras_sketch` e `carregar_nos_extras_sketch` | Fecha a migração do item 5 da especificação, que previa manter a coluna só por um tempo. Depende do passo 4 | P | Médio (mexe no esquema do banco) |
+| 7 | Testes no navegador dos itens 2, 3, 8 e 12 (quick-add, vínculo manual, posições, filtros) | Hoje só a carga do grafo é testada no navegador; o resto depende de conferência manual | M | Baixo (só testes) |
+| 8 | Limpeza do código legado, conforme `docs/CODIGO_LEGADO.md` | Menos código morto para manter e um script (`gerar_rede.py`) que contraria o Zero-CDN | P | Baixo, com a tag `antes-da-limpeza` como ponto de retorno |
+| 9 | Aviso de conflito entre duas abas no mesmo sketch | Hoje uma aba pode sobrescrever o trabalho da outra sem aviso | M | Médio (mexe em todas as gravações do sketch) |
+| 10 | "Criar sketch da seleção" e "criar sketch com o que está visível" | Ganho direto para o analista: recortar uma célula num caso novo; fecha o item 12 | M | Baixo |
+| 11 | Ingestão de planilhas grandes em partes | Hoje a planilha é lida inteira na memória; só vale se os arquivos forem realmente grandes | M | Médio (mexe na leitura, onde já houve o bug de datas) |
+| 12 | Layout "força" no grafo | Completa o item 8; árvore e leque já atendem | G | Médio |
+| 13 | Dividir `componente_grafo/index.html` em partes | Arquivo grande e difícil de mudar com segurança. Só depois do passo 7 | G | Alto (regressões no grafo) |
+| 14 | Medir as metas de desempenho da especificação | Só parte das metas tem teste (por exemplo, carregar as entidades do sketch) | M | Baixo (só testes) |
+
+### Passos pequenos que dependem do dono do projeto (conferência visual)
+
+| Passo | Motivo | Esforço | Risco |
+|---|---|---|---|
+| Conferir as menções nos pareceres no Chrome e no Edge (colar e formatar texto com menções) | Risco registrado no item 11 da especificação: o editor pode apagar as menções | P | Baixo |
+| Descrever o que difere no mapa do Radar entre os dois PCs | A investigação está parada à espera dessa descrição | P | Baixo |
 
 ## 2. Decisões em aberto
 
@@ -41,11 +53,29 @@ Esforço: P até 2 dias, M até 1 semana, G mais de 1 semana.
   pedir à TI uma exceção, se a causa for o antivírus (a definir).
 - **Quem decide:** o dono do projeto; a TI da empresa, se for preciso mudar antivírus ou proxy.
 
+### Dois caminhos de ingestão
+- **O que se sabe:** o diálogo rápido (`lcfo_ui/dialogos.py`) grava sem prévia; a tela Ingestão grava
+  com prévia. Os dois passam pela mesma sanitização.
+- **Opções:** manter os dois; tirar o diálogo rápido; ou fazer o diálogo rápido levar à tela com
+  prévia (inclinação atual).
+- **Custo:** P, risco baixo.
+- **Quem decide:** o dono do projeto, porque muda o hábito do analista.
+
+### Retenção dos backups
+- **O que se sabe:** cada migração e cada correção de datas grava uma cópia inteira do banco em
+  backups/. Nada apaga essas cópias, e elas contêm CPF.
+- **Opções:** manter todas; guardar só as mais recentes; ou definir um prazo de guarda.
+- **Custo:** P para implementar, depois de decidido.
+- **Quem decide:** a definir com a empresa (LGPD) e o dono do projeto.
+
 ### Política da empresa sobre o código no GitHub e o acesso de outras pessoas
 - **Opções:** manter o repositório privado só com o dono; dar acesso a outras pessoas; ou levar o
   código para um repositório da empresa.
 - **Custo:** a definir.
 - **Quem decide:** a empresa (área responsável por segurança da informação) e o dono do projeto.
+- **Decidir junto:** os caminhos de rede já estão no histórico do Git. Mesmo depois do passo 1, eles
+  continuam nos commits antigos. Opções: aceitar, por ser um repositório privado; reescrever o
+  histórico, com autorização expressa; ou recriar o repositório sem o histórico.
 
 ## 3. Ideias sem prioridade
 
@@ -54,3 +84,13 @@ Esforço: P até 2 dias, M até 1 semana, G mais de 1 semana.
 - No mapa, acrescentar a versão aos arquivos carregados, para o navegador nunca misturar arquivos
   antigos e novos depois de uma cópia.
 - Mostrar a versão do app num canto do mapa, para conferir se duas máquinas rodam a mesma.
+- Quebrar as funções muito longas: `_montar_cockpit` (`lcfo_ui/telas/centro_comando.py`),
+  `criar_sidebar` e `sidebar_container` (`lcfo_ui/sidebar.py`), `render` (`lcfo_ui/telas/mesa.py`) e
+  `garantir_schema_db` (`database.py`). Esforço M, risco médio; só depois dos testes no navegador.
+- Registrar num log, sem CPF, os erros hoje engolidos em silêncio fora dos saneadores de dados.
+  Esforço P a M, risco baixo.
+- Testes dos diálogos de fusão, pivôs, detalhes, Configurações e Base Mestra, hoje só abertos pelo
+  teste de fumaça. Esforço M, risco baixo.
+- Teste no navegador do mapa (hoje só o grafo tem). Esforço M, risco baixo.
+- O `database.py` cria as pastas casos_duplicidade/ e base_criacao/ sempre que é importado,
+  inclusive nos testes. Esforço P, risco baixo.
