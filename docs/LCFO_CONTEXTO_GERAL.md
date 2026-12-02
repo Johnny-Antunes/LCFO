@@ -71,7 +71,7 @@ territorial de anomalias (visão macro) e dissecação relacional e probatória 
 - Grafo: layout e cálculos pesados rodam num Web Worker dentro de `componente_grafo/index.html`.
 
 ### Ferramentas de apoio (ativas)
-- `gerar_ibge_dados.py` (gera `ibge_dados.py`), `diagnostico_datas.py`, `gerar_rede.py`, `gerar_massa_dados.py`.
+- `gerar_ibge_dados.py` (gera `ibge_dados.py`) e `diagnostico_datas.py`.
 - `tools/verificar_assets.py`, `tools/verificar_servico.py`, `tools/gerar_malha.py`, `tools/gerar_criacoes_teste.py`.
 
 ---
@@ -146,6 +146,7 @@ territorial de anomalias (visão macro) e dissecação relacional e probatória 
 ## 8. Legado (não editar, não importar)
 - `appv3.py`, `grafo_component.py`, `lib/vis-9.1.2/`, `lib/tom-select/`, `lib/bindings/` e
   grafo_relacionamento_forense.html (gerado, ignorado pelo git).
+- `gerar_rede.py` e `gerar_massa_dados.py`: geradores da época do Streamlit; o app não os usa.
 - appv2.py aparece no histórico do projeto, mas não existe neste repositório.
 - `gerar_html_grafo` e `obter_vis_js_local` em `graph_engine.py` existem só para o `appv3.py`
   (já sem CDN); numa limpeza futura saem junto com ele.
