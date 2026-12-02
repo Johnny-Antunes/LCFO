@@ -36,7 +36,7 @@ commits ou mensagens); a tag `trabalho` sem confirmação do usuário.
 
 ## Comandos e armadilhas
 - Testes: `python -m pytest tests/test_<nome>.py -x -q` (focado) e `python -m pytest` (completo).
-- App: `python app_nicegui.py`. Assets: `python tools/verificar_assets.py`.
+- App: `python app_nicegui.py`. Assets: `python tools/verificar_assets.py`. Serviços: `python tools/listar_servicos.py`.
 - Hash como o GitHub entrega: `git show HEAD:<arquivo> | sha256sum`. Com core.autocrlf=true, o hash do arquivo
   no disco difere do baixado; para "tamanho e SHA-256" vale o conteúdo do Git.
 - Nunca importar `sketch_repo` ou `pivos` de dentro do `database.py` (import circular; esquema em
@@ -48,8 +48,8 @@ commits ou mensagens); a tag `trabalho` sem confirmação do usuário.
   `lcfo_ui/` (serviços em `lcfo_ui/servicos.py`). Canvas 2D em iframes: `componente_mapa/` e `componente_grafo/`.
 - Centro de Comando: Canvas ao fundo com painéis de vidro retráteis. Mesa do Caso: splitter em tela cheia com
   grafo e mapa do caso. Antes de editar qualquer um, leia "4. Telas principais" em `docs/LCFO_CONTEXTO_GERAL.md`.
-- Antes de planejar trabalho novo, leia `docs/ESTADO_ESPECIFICACAO.md`.
-- Antes de propor trabalho novo, leia `docs/ROADMAP.md`.
+- Antes de planejar ou propor trabalho novo, leia `docs/ESTADO_ESPECIFICACAO.md` e `docs/ROADMAP.md`.
+- Antes de alterar cálculo de risco ou modalidade, leia e atualize no mesmo commit `docs/REGRAS_DE_RISCO.md` e `docs/MODALIDADES_E_SERVICOS.md`.
 
 ## PC do trabalho (sem Git nem ZIP; cópia arquivo a arquivo)
 A tag local `trabalho` marca o último ponto copiado (`git diff --name-status trabalho HEAD`). Baixar pelo
