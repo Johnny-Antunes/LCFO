@@ -73,6 +73,8 @@ territorial de anomalias (visão macro) e dissecação relacional e probatória 
 ### Ferramentas de apoio (ativas)
 - `gerar_ibge_dados.py` (gera `ibge_dados.py`) e `diagnostico_datas.py`.
 - `tools/verificar_assets.py`, `tools/verificar_servico.py`, `tools/gerar_malha.py`, `tools/gerar_criacoes_teste.py`.
+- `tools/gerar_banco_demo.py` (banco de demonstração 100% fictício) e `tools/listar_servicos.py` (nomes de
+  serviço com contagem e modalidade, somente leitura).
 
 ---
 
@@ -138,7 +140,9 @@ territorial de anomalias (visão macro) e dissecação relacional e probatória 
 ## 7. Testes
 - Suíte completa: `python -m pytest` (leva alguns minutos). Rodar antes de concluir qualquer mudança.
 - Foco durante o trabalho: `python -m pytest tests/test_<nome>.py -x -q` depois de cada alteração.
-- `tests/test_fumaca.py`: fumaça das telas e pipelines.
+- `tests/test_fumaca.py`: fumaça das telas e pipelines. Sem banco, ele é pulado inteiro.
+- Com `$env:LCFO_DEMO = "1"`, a suíte usa uma cópia do banco de demonstração (`tools/gerar_banco_demo.py`)
+  e o banco real nem é aberto.
 - `tests/test_docs_atualizados.py`: anti-deriva da documentação.
 
 ---
