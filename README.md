@@ -51,7 +51,8 @@ Comandos para o PowerShell, na pasta do projeto. Em máquinas já configuradas, 
    (no Prompt de Comando: `.venv\Scripts\activate.bat`). A pasta .venv/ é ignorada pelo Git.
 3. **Instalar:** `python -m pip install -r requirements.txt` (e, para os testes,
    `python -m pip install -r requirements-dev.txt`).
-4. **Banco de demonstração:** `python tools/gerar_banco_demo.py` e `$env:LCFO_DB_PATH = "demo\banco_demo.db"`
+4. **Banco de demonstração** (só para desenvolvimento; não use em máquinas com o banco real):
+   `python tools/gerar_banco_demo.py` e `$env:LCFO_DB_PATH = "demo\banco_demo.db"`
    (veja "Banco e backups").
 5. **Abrir o app:** `python app_nicegui.py`. Ele sobe na porta 8501 e abre o navegador sozinho; se não
    abrir, acesse http://localhost:8501.
@@ -141,12 +142,12 @@ Comandos para o PowerShell, na pasta do projeto. Em máquinas já configuradas, 
 - `docs/GUIA_DE_ENTRADA.md`: ambiente, mapa das pastas, regras que não podem ser quebradas e atalhos.
 - `docs/LCFO_CONTEXTO_GERAL.md`: arquitetura, invariantes e histórico.
 - `docs/DECISOES.md`: decisões de arquitetura e seus motivos.
+- `docs/ROADMAP.md`: próximos passos, decisões em aberto e ideias.
 - `docs/REGRAS_DE_RISCO.md`: como o app calcula alertas, scores e sinais de risco, e como calibrar.
 - `docs/MODALIDADES_E_SERVICOS.md`: como o serviço vira modalidade (auto/guincho, pet, residencial).
-- `docs/CODIGO_LEGADO.md`: o que é legado e se pode ser removido.
 - `docs/LCFO_especificacao_flowsint.pdf`: especificação dos 13 itens inspirados no Flowsint.
+- `docs/ESTADO_ESPECIFICACAO.md`: o que da especificação está feito, parcial ou pendente.
+- `docs/CODIGO_LEGADO.md`: o que é legado e se pode ser removido.
 - `lcfo_ui/README_ARQUITETURA.md`: onde fica cada parte da interface.
 - `lib/LEIAME.md`: arquivos de terceiros guardados no projeto.
-- `docs/ESTADO_ESPECIFICACAO.md`: o que da especificação está feito, parcial ou pendente.
-- `docs/ROADMAP.md`: próximos passos, decisões em aberto e ideias.
 - `CLAUDE.md`: instruções para o Claude Code.
