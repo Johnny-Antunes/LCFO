@@ -49,6 +49,8 @@ Comandos para o PowerShell, na pasta do projeto. Em máquinas já configuradas, 
 1. **Obter o código:** clone o repositório do GitHub (é privado; o acesso é dado pelo dono do projeto).
 2. **Ambiente virtual:** `python -m venv .venv` e, para ativar, `.venv\Scripts\Activate.ps1`
    (no Prompt de Comando: `.venv\Scripts\activate.bat`). A pasta .venv/ é ignorada pelo Git.
+   Se o PowerShell bloquear o script, rode antes
+   `Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned` (vale só para aquela janela).
 3. **Instalar:** `python -m pip install -r requirements.txt` (e, para os testes,
    `python -m pip install -r requirements-dev.txt`).
 4. **Banco de demonstração** (só para desenvolvimento; não use em máquinas com o banco real):
@@ -79,7 +81,7 @@ Comandos para o PowerShell, na pasta do projeto. Em máquinas já configuradas, 
 | `lcfo_ui/` | Telas e componentes da interface |
 | `componente_grafo/` | O grafo, que roda no navegador |
 | `componente_mapa/` | O mapa territorial, que roda no navegador |
-| `tools/` | Ferramentas de apoio rodadas à mão |
+| `tools/` | Ferramentas de apoio rodadas à mão, entre elas `tools/gerar_banco_demo.py` (banco de demonstração fictício) e `tools/listar_servicos.py` (nomes de serviço com contagem e modalidade, só leitura) |
 | `tests/` | Testes automáticos |
 | `docs/` | Documentação |
 
