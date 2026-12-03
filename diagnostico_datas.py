@@ -2,7 +2,7 @@
 Diagnóstico SOMENTE-LEITURA de datas (não altera banco nem planilhas).
 
 Uso:
-    python diagnostico_datas.py "T:\\pasta\\das\\planilhas" "banco_fraudes.db"
+    python diagnostico_datas.py "C:\\pasta\\planilhas" "banco_fraudes.db"
     (o 2º argumento é opcional; sem ele só analisa as planilhas)
 
 Gera diagnostico_datas.txt com contagens, nomes de arquivo e datas.
