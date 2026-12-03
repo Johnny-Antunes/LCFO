@@ -30,7 +30,8 @@ não existe neste repositório.
 
 Rodam à mão, fora do app: `tools/verificar_assets.py` (coberta por teste),
 `tools/gerar_criacoes_teste.py` (coberta por teste), `tools/verificar_servico.py` (somente leitura,
-sem teste) e `tools/gerar_malha.py` (precisa de internet; sem teste).
+sem teste), `tools/gerar_malha.py` (precisa de internet; sem teste), `tools/gerar_banco_demo.py` (banco de
+demonstração fictício; coberta por teste) e `tools/listar_servicos.py` (somente leitura; coberta por teste).
 
 ## Dependências que só o legado usa
 
