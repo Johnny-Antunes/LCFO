@@ -44,7 +44,6 @@ antes de qualquer calibragem.
 | Passo | Motivo | Esforço | Risco |
 |---|---|---|---|
 | Conferir as menções nos pareceres no Chrome e no Edge (colar e formatar texto com menções) | Risco registrado no item 11 da especificação: o editor pode apagar as menções | P | Baixo |
-| Descrever o que difere no mapa do Radar entre duas máquinas que rodam o mesmo código | A investigação está parada à espera dessa descrição | P | Baixo |
 
 ## 2. Decisões em aberto
 
