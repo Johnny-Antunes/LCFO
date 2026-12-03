@@ -15,17 +15,29 @@ Esforço: P até 2 dias, M até 1 semana, G mais de 1 semana.
 | 3 | Guarda Zero-CDN cobrindo também os motores da raiz (`database.py`, `utils.py` e os demais) | Hoje o teste não confere esses arquivos; nenhum tem endereço de internet, e o teste garante que continue assim | P | Baixo (só teste) |
 | 4 | Validar na base real da empresa: teste golden, migração dos sketches e `tools/verificar_servico.py` | Tudo foi testado só na base local; a base da empresa tem dados que a local não tem | P | Baixo (leitura e cópia de segurança) |
 | 5 | Auditoria dos dados já ingeridos: ferramenta somente leitura (auditar_ingestao.py, a criar em `tools/`) que verifica datas no futuro ou fora de faixa plausível, datas dentro do campo de serviço, registros sem código IBGE, duplicatas, nulos por coluna e a distribuição mensal, imprimindo só contagens, nunca identificadores. Reaproveita `diagnostico_datas.py` e `tools/verificar_servico.py` | Meses futuros foram observados na linha do tempo, e a causa ainda precisa de diagnóstico. Uma data no futuro faz o radar avaliar o mês errado (ver `docs/REGRAS_DE_RISCO.md`) | P a M | Baixo (só leitura) |
-| 6 | Calibrar falsos positivos com base em `docs/REGRAS_DE_RISCO.md` | As regras têm riscos conhecidos de falso positivo e negativo, e o score não tem teste por regra. Começar criando testes por pilar com dados fictícios e medindo as contagens antes e depois. Depende dos passos 4 e 5 | M | Médio (muda alertas e a ordem da fila) |
-| 7 | Aposentar a tabela antiga de posições (`caso_layout_posicoes`), depois de migrar o que restar nela | O grafo já grava só em `sketch_posicoes`, mas ainda lê a antiga como reserva, e as funções antigas escondem erros. Depende do passo 4 | P | Médio |
-| 8 | Tirar a coluna antiga `nos_extras_json` e as funções sem uso `salvar_nos_extras_sketch` e `carregar_nos_extras_sketch` | Fecha a migração do item 5 da especificação, que previa manter a coluna só por um tempo. Depende do passo 4 | P | Médio (mexe no esquema do banco) |
-| 9 | Testes no navegador dos itens 2, 3, 8 e 12 (quick-add, vínculo manual, posições, filtros) | Hoje só a carga do grafo é testada no navegador; o resto depende de conferência manual | M | Baixo (só testes) |
-| 10 | Limpeza do código legado, conforme `docs/CODIGO_LEGADO.md` | Menos código morto para manter e um script (`gerar_rede.py`) que contraria o Zero-CDN | P | Baixo, com a tag `antes-da-limpeza` como ponto de retorno |
-| 11 | Aviso de conflito entre duas abas no mesmo sketch | Hoje uma aba pode sobrescrever o trabalho da outra sem aviso | M | Médio (mexe em todas as gravações do sketch) |
-| 12 | "Criar sketch da seleção" e "criar sketch com o que está visível" | Ganho direto para o analista: recortar uma célula num caso novo; fecha o item 12 | M | Baixo |
-| 13 | Ingestão de planilhas grandes em partes | Hoje a planilha é lida inteira na memória; só vale se os arquivos forem realmente grandes | M | Médio (mexe na leitura, onde já houve o bug de datas) |
-| 14 | Layout "força" no grafo | Completa o item 8; árvore e leque já atendem | G | Médio |
-| 15 | Dividir `componente_grafo/index.html` em partes | Arquivo grande e difícil de mudar com segurança. Só depois do passo 9 | G | Alto (regressões no grafo) |
-| 16 | Medir as metas de desempenho da especificação | Só parte das metas tem teste (por exemplo, carregar as entidades do sketch) | M | Baixo (só testes) |
+| 6 | Radar não avaliar mês no futuro: ignorar ou sinalizar datas depois de hoje | Uma única linha com data no futuro faz o radar avaliar um mês quase vazio e esconder os alertas reais (`docs/REGRAS_DE_RISCO.md`, seção 1) | P | Médio (muda o mês avaliado; o radar e a linha do tempo precisam continuar idênticos) |
+| 7 | Tratar linhas sem cidade ou UF na ingestão, em vez de usar o valor padrão do código | Hoje a linha recebe a cidade e a UF padrão e infla o volume desse município | P | Médio (mexe na ingestão; muda contagens e o que é rejeitado) |
+| 8 | Normalizar acentos na classificação de modalidade (ELÉTRICA, HIDRÁULICA) | Nomes acentuados não casam com os trechos e deixam de contar como residencial (`docs/MODALIDADES_E_SERVICOS.md`) | P | Médio (muda contagens e alertas; o cache do agregado precisa ser refeito) |
+| 9 | Testes de regra para os 6 pilares do score, sem alterar regras | O score não tem teste por regra; os testes vêm antes de qualquer calibragem (`docs/REGRAS_DE_RISCO.md`, seção 4) | M | Baixo (só testes) |
+| 10 | Calibrar falsos positivos com base em `docs/REGRAS_DE_RISCO.md` | As regras têm riscos conhecidos de falso positivo e negativo, e o score não tem teste por regra. Medir as contagens antes e depois. Depende dos passos 4, 5 e 9 (testes dos pilares) | M | Médio (muda alertas e a ordem da fila) |
+| 11 | Decidir se unifica os critérios de deslocamento improvável e de residencial entre score, mapa e radar | Hoje o score não vê pares no mesmo dia e usa 350 km, o mapa usa 300 e 600 km, e o padrão de residencial do score difere do radar (`docs/REGRAS_DE_RISCO.md`) | P para decidir, M para implementar | Médio |
+| 12 | Tratamento de "CONSULTA" e dos serviços médicos na modalidade, junto com a decisão "Assistência médica" | Todo serviço com "CONSULTA" no nome fica fora do radar, o que incluiria consultas médicas; serviços médicos hoje contam como auto/guincho | M | Médio (depende da decisão de LGPD) |
+| 13 | Funil da praça com histórico limitado ao mês do alerta ou a uma janela | Hoje o funil usa o histórico inteiro do município e pode trazer usuários antigos sem relação com o pico (`docs/REGRAS_DE_RISCO.md`, seção 2) | P | Baixo a médio (muda o que o analista vê e leva para o caso) |
+| 14 | Revisar a cobertura do score: hoje só as 100 maiores células recebem score | As demais aparecem com 0 e nível BAIXO na fila, mesmo com sinais fortes (`docs/REGRAS_DE_RISCO.md`, seção 4) | P a M | Médio (desempenho ao calcular todas) |
+| 15 | Aposentar a tabela antiga de posições (`caso_layout_posicoes`), depois de migrar o que restar nela | O grafo já grava só em `sketch_posicoes`, mas ainda lê a antiga como reserva, e as funções antigas escondem erros. Depende do passo 4 | P | Médio |
+| 16 | Tirar a coluna antiga `nos_extras_json` e as funções sem uso `salvar_nos_extras_sketch` e `carregar_nos_extras_sketch` | Fecha a migração do item 5 da especificação, que previa manter a coluna só por um tempo. Depende do passo 4 | P | Médio (mexe no esquema do banco) |
+| 17 | Testes no navegador dos itens 2, 3, 8 e 12 (quick-add, vínculo manual, posições, filtros) | Hoje só a carga do grafo é testada no navegador; o resto depende de conferência manual | M | Baixo (só testes) |
+| 18 | Limpeza do código legado, conforme `docs/CODIGO_LEGADO.md` | Menos código morto para manter e um script (`gerar_rede.py`) que contraria o Zero-CDN | P | Baixo, com a tag `antes-da-limpeza` como ponto de retorno |
+| 19 | Aviso de conflito entre duas abas no mesmo sketch | Hoje uma aba pode sobrescrever o trabalho da outra sem aviso | M | Médio (mexe em todas as gravações do sketch) |
+| 20 | "Criar sketch da seleção" e "criar sketch com o que está visível" | Ganho direto para o analista: recortar uma célula num caso novo; fecha o item 12 | M | Baixo |
+| 21 | Ingestão de planilhas grandes em partes | Hoje a planilha é lida inteira na memória; só vale se os arquivos forem realmente grandes | M | Médio (mexe na leitura, onde já houve o bug de datas) |
+| 22 | Layout "força" no grafo | Completa o item 8; árvore e leque já atendem | G | Médio |
+| 23 | Dividir `componente_grafo/index.html` em partes | Arquivo grande e difícil de mudar com segurança. Só depois do passo 17 | G | Alto (regressões no grafo) |
+| 24 | Medir as metas de desempenho da especificação | Só parte das metas tem teste (por exemplo, carregar as entidades do sketch) | M | Baixo (só testes) |
+
+**Validação pendente:** os limites absolutos do radar (15, 6, 12 e 5) e as hipóteses de falso positivo e
+de falso negativo listadas em `docs/REGRAS_DE_RISCO.md` dependem de validação com dados reais, numa máquina autorizada,
+antes de qualquer calibragem.
 
 ### Passos pequenos que dependem do dono do projeto (conferência visual)
 
