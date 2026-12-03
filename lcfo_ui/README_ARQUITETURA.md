@@ -35,7 +35,7 @@ inteira vive neste pacote, um assunto por arquivo.
 | `componente_mapa/` | Mapa em Canvas 2D sem dependências: `componente_mapa/geografia.js` (malha → Path2D, câmera), `componente_mapa/cores.js` (OKLab), `componente_mapa/mapa.js` (desenho, drill, linha do tempo, ponte). Adaptado de open-apuracao-brazil (MIT) |
 | `componente_mapa/data/brasil.topo.json` | Malha própria (IBGE, Censo 2022), gerada por `tools/gerar_malha.py` |
 | `tools/gerar_malha.py` | Regera a malha a partir das APIs do IBGE (precisa de internet; rodar só se o IBGE atualizar a malha) |
-| `tools/gerar_criacoes_teste.py` | Gera Criações Diárias sintéticas com cenários de alerta plantados; `--remover` apaga do banco |
+| `tools/gerar_criacoes_teste.py` | Gera Criações Diárias sintéticas com cenários de alerta plantados; `--remover` tira do banco só os registros marcados FICTÍCIA |
 | `lcfo_dominio/tipos.py` | Registro único dos tipos de entidade (prefixo, cor, ícone, campos, normalização, detecção). Tipo novo = um `registrar()` aqui |
 | `lcfo_dominio/icones.py` | Pictogramas SVG dos nós |
 | `lcfo_dominio/sketch_repo.py` | Tabelas do sketch (entidades, vínculos, posições, eventos, aliases): toda escrita em transação com evento; remoção lógica e lixeira; migração do antigo `nos_extras_json` |
