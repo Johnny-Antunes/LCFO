@@ -102,9 +102,8 @@ antes de qualquer calibragem.
   código para um repositório da empresa.
 - **Custo:** a definir.
 - **Quem decide:** a empresa (área responsável por segurança da informação) e o dono do projeto.
-- **Decidir junto:** os caminhos de rede já estão no histórico do Git. Mesmo depois do passo 1, eles
-  continuam nos commits antigos. Opções: aceitar, por ser um repositório privado; reescrever o
-  histórico, com autorização expressa; ou recriar o repositório sem o histórico.
+- **Já decidido** (ver `docs/DECISOES.md`): os caminhos de rede permanecem no histórico do Git, e o acesso
+  de outra pessoa, se necessário, é por ZIP do estado atual.
 
 ## 3. Ideias sem prioridade
 
